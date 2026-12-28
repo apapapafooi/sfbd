@@ -1,0 +1,30 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10'
+      - name: patch
+        run: |
+          if [ -f fix_econgrowth.py ]; then python3 fix_econgrowth.py . --no-build || true; fi
+          sed -i '/org.gradle.java.home/d' gradle.properties
+      - name: build
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle build --no-daemon --stacktrace 2>&1 | tee build.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: econgrowth-jar
+          path: |
+            build/libs/*.jar
+            build.log
