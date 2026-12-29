@@ -410,6 +410,14 @@ public class EconMod implements ModInitializer {
         public Map<String, Acc> accounts = new HashMap<>();
         public Map<String, Biz> businesses = new LinkedHashMap<>();
         public Map<String, Double> supply = new HashMap<>();
+        public Map<String, Trader> traders = new LinkedHashMap<>();
+    }
+    public static class Trader {
+        public String id, name, specialty;
+        public long capital = 12000;
+        public int stock = 80;
+        public Trader() {}
+        public Trader(String i, String n, String s, long c, int st) { id=i; name=n; specialty=s; capital=c; stock=st; }
     }
     public static class Acc {
         public long wallet = 0, bank = 0, earned = 0, spent = 0, lastDaily = -1;
@@ -439,11 +447,13 @@ public class EconMod implements ModInitializer {
         public boolean canDaily, contractReady;
         public List<String> hot = new ArrayList<>();
         public List<Row> rows = new ArrayList<>();
+        public List<TraderRow> traders = new ArrayList<>();
         public List<BizRow> biz = new ArrayList<>();
         public List<TypeRow> types = new ArrayList<>();
         public List<JobRow> jobs = new ArrayList<>();
     }
     public static class Row { public String id, name; public double sell, buy; public boolean hot; }
+    public static class TraderRow { public String id, name, specialty; public long capital; public int stock; }
     public static class BizRow { public String id, name; public int level; public long pending, up, fix, ins, insured; public boolean broken; }
     public static class TypeRow { public String id, name; public long cost, income; }
     public static class JobRow { public String id, name, desc; public int lvl, xp, need; public boolean active; }
@@ -641,8 +651,19 @@ public class EconMod implements ModInitializer {
                 Path p = s.getRunDirectory().resolve("world/econgrowth.dat");
                 if (Files.exists(p)) { save = GSON.fromJson(Files.readString(p), Save.class); }
             } catch (Exception e) { LOG.error("load", e); }
+            initTraders();
             if (save.accounts.isEmpty() && !s.getPlayerManager().getPlayerList().isEmpty()) {
                 acc(s.getPlayerManager().getPlayerList().get(0).getUuid());
+            }
+        }
+        private static void initTraders() {
+            if (save.traders == null) save.traders = new LinkedHashMap<>();
+            if (save.traders.isEmpty()) {
+                save.traders.put("farmer", new Trader("farmer", "Марта Зерновая", "Фермер • еда и урожай", 18000, 120));
+                save.traders.put("miner", new Trader("miner", "Бруно Меднорук", "Шахтёр • руда и слитки", 26000, 90));
+                save.traders.put("forester", new Trader("forester", "Эльза Сосновая", "Лесоруб • древесина и стройматериалы", 14000, 110));
+                save.traders.put("hunter", new Trader("hunter", "Ренард Следопыт", "Охотник • дроп и редкости", 22000, 75));
+                saveDirty = true;
             }
         }
         public static void stop(MinecraftServer s) { persist(); server = null; }
@@ -689,6 +710,37 @@ public class EconMod implements ModInitializer {
             }
         }
 
+        public static double traderMultiplier(String trader, String itemId) {
+            String path = itemId.startsWith("minecraft:") ? itemId.substring(10) : itemId;
+            boolean food = cfg.food.contains(itemId) || path.contains("bread") || path.contains("cooked_") || path.contains("apple") || path.contains("berries");
+            boolean ore = path.contains("ore") || path.endsWith("_ingot") || path.equals("coal") || path.equals("diamond") || path.equals("emerald") || path.equals("redstone");
+            boolean wood = path.endsWith("_log") || path.endsWith("_planks") || path.equals("stick") || path.equals("bamboo");
+            boolean hunt = path.contains("leather") || path.contains("feather") || path.contains("bone") || path.contains("string") || path.contains("rotten_flesh") || path.contains("spider_eye");
+            return switch (trader) {
+                case "farmer" -> food ? 1.28 : 0.72;
+                case "miner" -> ore ? 1.30 : 0.70;
+                case "forester" -> wood ? 1.32 : 0.68;
+                case "hunter" -> hunt ? 1.30 : 0.70;
+                default -> 1.0;
+            };
+        }
+        public static void traderSell(ServerPlayerEntity p, String traderId, String itemId, int count) {
+            Trader t = save.traders.get(traderId); Item it = item(itemId);
+            if (t == null || it == null) { msg(p, "Торговец или товар недоступен."); return; }
+            int have = 0; PlayerInventory inv = p.getInventory();
+            for (int i=0;i<inv.size();i++) if (inv.getStack(i).isOf(it)) have += inv.getStack(i).getCount();
+            int n = Math.min(Math.max(1,count), Math.min(have, Math.max(0,t.stock)));
+            if (n <= 0) { msg(p, "У торговца закончился спрос или у тебя нет товара."); return; }
+            long unit = Math.max(1, Math.round(price(itemId) * (1-cfg.salesTax) * traderMultiplier(traderId,itemId)));
+            long payout = Math.min(t.capital, unit * n);
+            n = (int)Math.min(n, payout / unit);
+            if (n <= 0) { msg(p, "У торговца недостаточно денег."); return; }
+            inv.remove(stack -> stack.isOf(it), n, inv);
+            payout = unit * n; t.capital -= payout; t.stock -= n;
+            earn(p,payout,"npc_trade"); save.supply.merge(itemId,(double)n,Double::sum);
+            saveDirty=true; dirty=true;
+            msg(p, "Продано "+n+"× торговцу «"+t.name+"» за "+fmt(payout)+" ₭");
+        }
         public static void sell(ServerPlayerEntity p, String id, int cnt) {
             Item it = item(id); if (it == null) return;
             PlayerInventory inv = p.getInventory();
@@ -992,6 +1044,7 @@ public class EconMod implements ModInitializer {
 
             if (wantFull) {
                 s.hot.addAll(save.hot);
+                for (Trader t : save.traders.values()) { TraderRow tr = new TraderRow(); tr.id=t.id; tr.name=t.name; tr.specialty=t.specialty; tr.capital=t.capital; tr.stock=t.stock; s.traders.add(tr); }
                 for (String id : cfg.prices.keySet()) {
                     Row r = new Row(); r.id = id; Item it = item(id);
                     r.name = it == null ? id : it.getName().getString();
@@ -1023,6 +1076,7 @@ public class EconMod implements ModInitializer {
             int cnt = (int) Math.max(1, Math.min(amount, 2304));
             switch (action) {
                 case "sell": sell(p, arg, cnt); break;
+                case "trader_sell": { String[] parts=arg.split("\\|",2); if(parts.length==2) traderSell(p,parts[0],parts[1],cnt); break; }
                 case "buy": buy(p, arg, cnt); break;
                 case "deposit": deposit(p, amt); break;
                 case "withdraw": withdraw(p, amt); break;
@@ -1115,10 +1169,12 @@ public class EconMod implements ModInitializer {
 
     // ======================= ИНТЕРФЕЙС =======================
     public static class Gui extends Screen {
-        private static final String[] TABS = {"overview", "market", "business", "contracts", "bank", "jobs"};
-        private static final String[] NAMES = {"Обзор", "Рынок", "Бизнес", "Заказы", "Банк", "Работа"};
+        private static final String[] TABS = {"overview", "market", "traders", "business", "contracts", "bank", "jobs"};
+        private static final String[] NAMES = {"Обзор", "Рынок", "Торговцы", "Бизнес", "Заказы", "Банк", "Работа"};
         private String tab; private int page = 0; private String amtText = "16";
         private TextFieldWidget amt;
+        private TextFieldWidget search;
+        private String searchText = "";
         private final List<String> lines = new ArrayList<>();
 
         public Gui(String tab) { super(Text.literal("Экономика")); this.tab = tab; }
@@ -1137,20 +1193,41 @@ public class EconMod implements ModInitializer {
             }
             amt = new TextFieldWidget(textRenderer, cx - 190, height - 40, 70, 16, Text.literal("кол-во"));
             amt.setText(amtText); amt.setMaxLength(12); addDrawableChild(amt);
+            if (tab.equals("market")) {
+                search = new TextFieldWidget(textRenderer, cx - 190, 43, 220, 16, Text.literal("Поиск товара"));
+                search.setMaxLength(40); search.setText(searchText);
+                search.setChangedListener(v -> { searchText=v; page=0; }); addDrawableChild(search);
+            }
             addDrawableChild(btn(cx + 120, height - 41, 70, "Закрыть", this::close));
 
             Snap s = Econ.snap; int y = 62, rh = 22, lx = cx - 190;
             if (tab.equals("market")) {
-                int per = 8, from = page * per, to = Math.min(from + per, s.rows.size());
+                List<Row> filtered = new ArrayList<>();
+                for (Row row : s.rows) if (row.name.toLowerCase(Locale.ROOT).contains(searchText.toLowerCase(Locale.ROOT)) || row.id.toLowerCase(Locale.ROOT).contains(searchText.toLowerCase(Locale.ROOT))) filtered.add(row);
+                int per = 7, from = page * per, to = Math.min(from + per, filtered.size());
                 for (int i = from; i < to; i++) {
-                    Row r = s.rows.get(i); int ry = y + (i - from) * rh;
+                    Row r = filtered.get(i); int ry = y + (i - from) * rh;
                     lines.add((r.hot ? "§6★ " : "§f") + r.name + "  §7прод. §a" + String.format("%.1f", r.sell)
                             + "§7 / пок. §c" + String.format("%.1f", r.buy));
                     addDrawableChild(btn(cx + 60, ry - 4, 62, "Продать", () -> Client.act("sell", r.id, amount())));
                     addDrawableChild(btn(cx + 126, ry - 4, 62, "Купить", () -> Client.act("buy", r.id, amount())));
+                    addDrawableChild(btn(cx - 8, ry - 4, 64, "Торговцу", () -> Client.act("trader_sell", "farmer|"+r.id, amount())));
                 }
                 addDrawableChild(btn(lx, height - 66, 70, "← стр.", () -> { page = Math.max(0, page - 1); refresh(); }));
-                addDrawableChild(btn(lx + 76, height - 66, 70, "стр. →", () -> { if ((page + 1) * per < s.rows.size()) page++; refresh(); }));
+                addDrawableChild(btn(lx + 76, height - 66, 70, "стр. →", () -> { if ((page + 1) * per < filtered.size()) page++; refresh(); }));
+            } else if (tab.equals("traders")) {
+                lines.add("§6Живой рынок §7• торговцы сами пополняют капитал и запасы каждый игровой день.");
+                lines.add("§7Выбирай специализацию: профильный товар принимают дороже обычного.");
+                int i=0;
+                for (TraderRow t : s.traders) {
+                    int ry=y+12+i*38;
+                    lines.add("§e"+t.name+" §7— "+t.specialty);
+                    lines.add("§7Капитал §a"+Econ.fmt(t.capital)+" ₭ §7• запас спроса §f"+t.stock+" ед.");
+                    String preferred = t.id.equals("farmer") ? "minecraft:wheat" : t.id.equals("miner") ? "minecraft:iron_ingot" : t.id.equals("forester") ? "minecraft:oak_log" : "minecraft:leather";
+                    addDrawableChild(btn(cx+92,ry+12,96,"Продать товар",() -> Client.act("trader_sell",t.id+"|"+preferred,amount())));
+                    i++;
+                }
+                lines.add("§7Подсказка: в разделе «Рынок» можно отправлять торговцу любой доступный товар.");
             } else if (tab.equals("business")) {
                 lines.add("§eСлотов: §f" + s.bizCount + "/" + s.slots + "   §eДоход: §a" + s.incomeText + " ₭/день");
                 int i = 0;
