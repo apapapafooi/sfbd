@@ -1172,7 +1172,9 @@ public class EconMod implements ModInitializer {
                     save.supply.merge(traded, 8.0 + activity.nextInt(18), Double::sum);
                 }
             }
-            save.marketNews = "Торговцы обновили заявки и закупили товары на рынке";
+            if (save.marketNews == null || !save.marketNews.startsWith("Караван")) {
+                save.marketNews = "Торговцы обновили заявки и закупили товары на рынке";
+            }
             long total = 0; for (Acc a : save.accounts.values()) total += a.wallet + a.bank;
             save.inflation = clamp(total / cfg.moneyBaseline, 0.6, 2.5);
 
