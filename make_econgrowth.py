@@ -770,7 +770,7 @@ public class EconMod implements ModInitializer {
             long now = s.getOverworld().getTimeOfDay();
             long day = now / 24000L;
             if (day > save.day) { save.day = day; newDay(); }
-            if (dirty) { publish(); dirty = false; }
+            if (dirty) { dirty = false; publish(); }
         }
         public static void join(ServerPlayerEntity p) {
             Acc a = acc(p.getUuid());
