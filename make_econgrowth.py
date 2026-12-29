@@ -30,6 +30,13 @@ def art(rows, pal, size=16):
     return c
 
 def canvas(size, col): return [[col]*size for _ in range(size)]
+
+def stable_seed(text):
+    """Stable FNV-1a seed: unlike hash(), identical inputs render identical assets."""
+    value = 2166136261
+    for byte in text.encode('utf-8'):
+        value = ((value ^ byte) * 16777619) & 0xffffffff
+    return value
 def rect(c,x,y,ww,hh,col):
     for j in range(y,y+hh):
         for i in range(x,x+ww):
@@ -78,8 +85,8 @@ def textures():
         {'p':T((128,106,66)),'P':T((244,236,210)),'d':T((84,74,60)),'g':T((196,152,40))}))
 
     def block(name, side, top, deco):
-        c=canvas(16,side); grain(c,hash(name)&999,8); deco(c,'side'); png(A+'block/%s_side.png'%name,c)
-        c=canvas(16,top); grain(c,(hash(name)>>3)&999,6); deco(c,'top'); png(A+'block/%s_top.png'%name,c)
+        c=canvas(16,side); grain(c,stable_seed(name)&999,8); deco(c,'side'); png(A+'block/%s_side.png'%name,c)
+        c=canvas(16,top); grain(c,(stable_seed(name)>>3)&999,6); deco(c,'top'); png(A+'block/%s_top.png'%name,c)
     def d_register(c,k):
         if k=='side':
             rect(c,2,3,12,6,(40,44,52,255)); rect(c,3,4,10,4,(86,170,120,255))
@@ -221,7 +228,7 @@ def build():
             try:
                 print('скачиваю gradle wrapper…'); urllib.request.urlretrieve(u,jar); break
             except Exception as e: print('  не вышло:',e)
-        if not jar.exists(): print('Не удалось получить Gradle Wrapper.'); return
+        if not jar.exists(): raise SystemExit('Не удалось получить Gradle Wrapper.')
     w('gradle/wrapper/gradle-wrapper.properties',
       'distributionBase=GRADLE_USER_HOME\ndistributionPath=wrapper/dists\n'
       + r'distributionUrl=https\://services.gradle.org/distributions/gradle-8.10-bin.zip'
@@ -233,7 +240,7 @@ def build():
     if r.returncode==0 and jar.exists():
         print('\nГОТОВО →',jar,'\nВ .minecraft/mods вместе с Fabric API. Клавиша G.')
     else:
-        print('\nСборка не удалась — пришли последние 30 строк лога.')
+        raise SystemExit(r.returncode or 1)
 
 JAVA = r'''package com.econgrowth;
 
