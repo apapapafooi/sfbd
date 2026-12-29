@@ -2,7 +2,7 @@ name: Build EconGrowth mod
 
 on:
   push:
-    branches: [main]
+    branches: [main, quality-overhaul-1.2]
     paths:
       - 'make_econgrowth.py'
       - 'tests/test_generator.py'
