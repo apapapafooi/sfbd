@@ -1770,6 +1770,92 @@ public final class MarketPriceEngine {
     }
 }
 ''')
+    w(base + 'market/MarketItem.java', r'''package com.econgrowth.common.market;
+
+/** Immutable product definition and current market quote. */
+public record MarketItem(String id, String category, long basePrice, long price,
+                         long stock, long targetStock, long minPrice, long maxPrice,
+                         long dailyNetDemand) {
+    public MarketItem {
+        if (id == null || id.isBlank() || category == null || category.isBlank())
+            throw new IllegalArgumentException("Missing product identity");
+        if (basePrice <= 0 || price <= 0 || stock < 0 || targetStock < 0
+                || minPrice <= 0 || maxPrice < minPrice || price < minPrice || price > maxPrice)
+            throw new IllegalArgumentException("Invalid product market values");
+    }
+    public MarketItem trade(long stockDelta) {
+        long nextStock = Math.addExact(stock, stockDelta);
+        if (nextStock < 0) throw new IllegalArgumentException("Insufficient market stock");
+        long nextDemand = Math.subtractExact(dailyNetDemand, stockDelta);
+        return new MarketItem(id, category, basePrice, price, nextStock, targetStock,
+                minPrice, maxPrice, nextDemand);
+    }
+    public MarketItem reprice(long marketDepth) {
+        long next = MarketPriceEngine.nextPrice(basePrice, price, stock, targetStock,
+                dailyNetDemand, marketDepth, minPrice, maxPrice);
+        return new MarketItem(id, category, basePrice, next, stock, targetStock,
+                minPrice, maxPrice, 0);
+    }
+}
+''')
+    w(base + 'market/MarketBook.java', r'''package com.econgrowth.common.market;
+
+import java.util.*;
+
+/** Immutable market state; callers replace the book only after a validated trade. */
+public final class MarketBook {
+    private final Map<String, MarketItem> items;
+
+    public MarketBook(Collection<MarketItem> definitions) {
+        Map<String, MarketItem> copy = new LinkedHashMap<>();
+        for (MarketItem item : definitions) {
+            if (copy.putIfAbsent(item.id(), item) != null)
+                throw new IllegalArgumentException("Duplicate market item: " + item.id());
+        }
+        items = Collections.unmodifiableMap(copy);
+    }
+    private MarketBook(Map<String, MarketItem> items, boolean trusted) {
+        this.items = Collections.unmodifiableMap(new LinkedHashMap<>(items));
+    }
+    public Optional<MarketItem> find(String id) { return Optional.ofNullable(items.get(id)); }
+    public Collection<MarketItem> all() { return items.values(); }
+    public List<MarketItem> category(String category) {
+        return items.values().stream().filter(i -> i.category().equals(category))
+                .sorted(Comparator.comparing(MarketItem::id)).toList();
+    }
+    public MarketBook applyTrade(String id, long stockDelta) {
+        MarketItem item = items.get(id);
+        if (item == null) throw new IllegalArgumentException("Unknown market item: " + id);
+        Map<String, MarketItem> next = new LinkedHashMap<>(items);
+        next.put(id, item.trade(stockDelta));
+        return new MarketBook(next, true);
+    }
+    public MarketBook closeTradingDay(long marketDepth) {
+        Map<String, MarketItem> next = new LinkedHashMap<>();
+        items.forEach((id, item) -> next.put(id, item.reprice(marketDepth)));
+        return new MarketBook(next, true);
+    }
+}
+''')
+    w(base + 'npc/NpcRoutine.java', r'''package com.econgrowth.common.npc;
+
+/** Time-of-day intent resolver. Movement is performed by the Minecraft adapter. */
+public final class NpcRoutine {
+    public enum Activity { SLEEP, PREPARE, WORK, SHOP, SOCIAL, REST, RETURN_HOME }
+    private NpcRoutine() {}
+
+    public static Activity at(int dayTime, boolean hasWorkplace, boolean isTrader) {
+        int hour = Math.floorMod(dayTime / 1000, 24);
+        if (hour < 6 || hour >= 22) return Activity.SLEEP;
+        if (hour < 8) return Activity.PREPARE;
+        if (hour < 12) return hasWorkplace ? Activity.WORK : Activity.SOCIAL;
+        if (hour < 14) return Activity.SHOP;
+        if (hour < 18) return hasWorkplace ? Activity.WORK : Activity.REST;
+        if (hour < 21) return isTrader ? Activity.WORK : Activity.SOCIAL;
+        return Activity.RETURN_HOME;
+    }
+}
+''')
     w(base + 'economy/TransactionResult.java', r'''package com.econgrowth.common.economy;
 
 /** Pure validation result used before an atomic balance/inventory mutation. */
@@ -1809,6 +1895,51 @@ class MarketPriceEngineTest {
         assertThrows(IllegalArgumentException.class,
                 () -> MarketPriceEngine.nextPrice(0, 100, 0, 10, 0, 10, 1, 1000));
     }
+}
+''')
+    w('src/test/java/com/econgrowth/common/market/MarketBookTest.java', r'''package com.econgrowth.common.market;
+
+import org.junit.jupiter.api.Test;
+import java.util.List;
+import static org.junit.jupiter.api.Assertions.*;
+
+class MarketBookTest {
+    private MarketItem wheat() {
+        return new MarketItem("minecraft:wheat", "farm", 10, 10, 20, 100, 2, 80, 0);
+    }
+    @Test void tradeReturnsNewBookAndTracksStockAndDemand() {
+        MarketBook original = new MarketBook(List.of(wheat()));
+        MarketBook next = original.applyTrade("minecraft:wheat", -5);
+        assertEquals(20, original.find("minecraft:wheat").orElseThrow().stock());
+        assertEquals(15, next.find("minecraft:wheat").orElseThrow().stock());
+        assertEquals(5, next.find("minecraft:wheat").orElseThrow().dailyNetDemand());
+    }
+    @Test void cannotSellMoreThanStock() {
+        MarketBook book = new MarketBook(List.of(wheat()));
+        assertThrows(IllegalArgumentException.class, () -> book.applyTrade("minecraft:wheat", -21));
+    }
+    @Test void dayCloseResetsFlowAndChangesQuote() {
+        MarketBook book = new MarketBook(List.of(wheat())).applyTrade("minecraft:wheat", -20);
+        MarketItem next = book.closeTradingDay(100).find("minecraft:wheat").orElseThrow();
+        assertTrue(next.price() > 10);
+        assertEquals(0, next.dailyNetDemand());
+    }
+    @Test void duplicateProductsAreRejected() {
+        assertThrows(IllegalArgumentException.class, () -> new MarketBook(List.of(wheat(), wheat())));
+    }
+}
+''')
+    w('src/test/java/com/econgrowth/common/npc/NpcRoutineTest.java', r'''package com.econgrowth.common.npc;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class NpcRoutineTest {
+    @Test void nightIsSleep() { assertEquals(NpcRoutine.Activity.SLEEP, NpcRoutine.at(23000, true, true)); }
+    @Test void workingHoursHaveWorkIntent() { assertEquals(NpcRoutine.Activity.WORK, NpcRoutine.at(9000, true, false)); }
+    @Test void lunchIsShopping() { assertEquals(NpcRoutine.Activity.SHOP, NpcRoutine.at(13000, true, false)); }
+    @Test void eveningTradersKeepTheirStallsOpen() { assertEquals(NpcRoutine.Activity.WORK, NpcRoutine.at(19000, true, true)); }
+    @Test void homeboundHourIsExplicit() { assertEquals(NpcRoutine.Activity.RETURN_HOME, NpcRoutine.at(21000, true, false)); }
 }
 ''')
     w('src/test/java/com/econgrowth/common/economy/MoneyTest.java', r'''package com.econgrowth.common.economy;
