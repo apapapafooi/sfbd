@@ -211,23 +211,22 @@ def build():
     if os.environ.get('JAVA_HOME'):
         cand=pathlib.Path(os.environ['JAVA_HOME'])/'bin'/('java.exe' if os.name=='nt' else 'java')
         if cand.exists(): java=str(cand)
-    if shutil.which('gradle'):
-        cmd=['gradle','build','--no-daemon']
-    else:
-        jar=ROOT/'gradle'/'wrapper'/'gradle-wrapper.jar'
-        if not jar.exists():
-            jar.parent.mkdir(parents=True,exist_ok=True)
-            for u in ['https://raw.githubusercontent.com/gradle/gradle/v8.10.0/gradle/wrapper/gradle-wrapper.jar',
-                      'https://raw.githubusercontent.com/FabricMC/fabric-example-mod/master/gradle/wrapper/gradle-wrapper.jar']:
-                try:
-                    print('скачиваю gradle wrapper…'); urllib.request.urlretrieve(u,jar); break
-                except Exception as e: print('  не вышло:',e)
-            if not jar.exists(): print('Установи Gradle 8.10+ и запусти снова.'); return
-        w('gradle/wrapper/gradle-wrapper.properties',
-          'distributionBase=GRADLE_USER_HOME\ndistributionPath=wrapper/dists\n'
-          + r'distributionUrl=https\://services.gradle.org/distributions/gradle-8.10-bin.zip'
-          + '\nnetworkTimeout=10000\nvalidateDistributionUrl=true\nzipStoreBase=GRADLE_USER_HOME\nzipStorePath=wrapper/dists\n')
-        cmd=[java,'-cp',str(jar),'org.gradle.wrapper.GradleWrapperMain','build','--no-daemon']
+    # Всегда используем закреплённый Gradle Wrapper 8.10: системный Gradle
+    # на CI может быть новее и несовместим с Fabric Loom 1.7.
+    jar=ROOT/'gradle'/'wrapper'/'gradle-wrapper.jar'
+    if not jar.exists():
+        jar.parent.mkdir(parents=True,exist_ok=True)
+        for u in ['https://raw.githubusercontent.com/gradle/gradle/v8.10.0/gradle/wrapper/gradle-wrapper.jar',
+                  'https://raw.githubusercontent.com/FabricMC/fabric-example-mod/master/gradle/wrapper/gradle-wrapper.jar']:
+            try:
+                print('скачиваю gradle wrapper…'); urllib.request.urlretrieve(u,jar); break
+            except Exception as e: print('  не вышло:',e)
+        if not jar.exists(): print('Не удалось получить Gradle Wrapper.'); return
+    w('gradle/wrapper/gradle-wrapper.properties',
+      'distributionBase=GRADLE_USER_HOME\ndistributionPath=wrapper/dists\n'
+      + r'distributionUrl=https\://services.gradle.org/distributions/gradle-8.10-bin.zip'
+      + '\nnetworkTimeout=10000\nvalidateDistributionUrl=true\nzipStoreBase=GRADLE_USER_HOME\nzipStorePath=wrapper/dists\n')
+    cmd=[java,'-cp',str(jar),'org.gradle.wrapper.GradleWrapperMain','build','--no-daemon']
     print('сборка:',' '.join(cmd))
     r=subprocess.run(cmd,cwd=str(ROOT))
     jar=ROOT/'build'/'libs'/'econgrowth-1.1.0.jar'
