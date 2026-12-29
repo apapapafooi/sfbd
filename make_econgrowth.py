@@ -1382,6 +1382,7 @@ public class EconMod implements ModInitializer {
             } else if (tab.equals("traders")) {
                 lines.add("§6Живой рынок §7• ассортимент, капитал и спрос обновляются каждый игровой день.");
                 lines.add("§7Выбери скупщика: профильные товары он принимает дороже.");
+                lines.add("§6Новости рынка: §f" + s.marketNews);
                 int i=0;
                 for (TraderRow t : s.traders) {
                     int ry=y+12+i*38;
@@ -1432,7 +1433,7 @@ public class EconMod implements ModInitializer {
                 int oi=0;
                 for (OrderRow o : s.orders) {
                     if (oi >= 4) break;
-                    int ry = y + 154 + oi * 34;
+                    int ry = y + 88 + oi * 34;
                     String status = o.mine ? "МОЙ " + o.delivered + "/" + o.amount : o.claimed ? "ЗАНЯТ" : "СВОБОДЕН";
                     lines.add("§e" + o.trader + " §7→ §f" + o.item + " ×" + o.amount + " §7• " + status);
                     lines.add("§7Награда §a" + Econ.fmt(o.reward) + " ₭ §7• осталось " + o.daysLeft + " дн.");
