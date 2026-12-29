@@ -455,7 +455,7 @@ public class EconMod implements ModInitializer {
             FabricDefaultAttributeRegistry.register(MERCHANT, Merchant.attributes());
             ItemGroupEvents.modifyEntriesEvent(ItemGroups.INGREDIENTS).register(e -> { e.add(COIN); e.add(BANKNOTE); e.add(CHEQUE); });
             ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(e -> { e.add(CARD); e.add(LICENSE); });
-            ItemGroupEvents.modifyEntriesEvent(ItemGroups.FUNCTIONAL_BLOCKS).register(e -> { e.add(REGISTER); e.add(ATM); e.add(TERMINAL); e.add(COUNTER); });
+            ItemGroupEvents.modifyEntriesEvent(ItemGroups.FUNCTIONAL).register(e -> { e.add(REGISTER); e.add(ATM); e.add(TERMINAL); e.add(COUNTER); });
         }
     }
 
