@@ -324,6 +324,7 @@ import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.Heightmap;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldSavePath;
 import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -728,7 +729,7 @@ public class EconMod implements ModInitializer {
         public static void start(MinecraftServer s) {
             server = s;
             try {
-                Path p = s.getRunDirectory().resolve("world/econgrowth.dat");
+                s.getSavePath(WorldSavePath.ROOT).resolve("econgrowth.dat");
                 if (Files.exists(p)) { save = GSON.fromJson(Files.readString(p), Save.class); }
             } catch (Exception e) { LOG.error("load", e); }
             if (save.accounts == null) save.accounts = new HashMap<>();
@@ -756,7 +757,7 @@ public class EconMod implements ModInitializer {
         private static void spawnTraders(MinecraftServer server) {
             ServerWorld world = server.getOverworld();
             BlockPos center = world.getSpawnPos();
-            int[][] offsets = {{5,0},{-5,0},{0,5},{0,-5},{8,8}};
+            int[][] offsets = {{6,0},{-6,0},{0,6},{0,-6},{9,9}};
             int index = 0;
             for (Trader trader : save.traders.values()) {
                 if (trader.entity != null && !trader.entity.isEmpty()) { index++; continue; }
@@ -789,7 +790,7 @@ public class EconMod implements ModInitializer {
         public static void persist() {
             if (!saveDirty || server == null) return;
             try {
-                Path p = server.getRunDirectory().resolve("world/econgrowth.dat");
+                Path p = server.getSavePath(WorldSavePath.ROOT).resolve("econgrowth.dat");
                 Files.writeString(p, GSON.toJson(save)); saveDirty = false;
             } catch (Exception e) { LOG.error("save", e); }
         }
@@ -797,8 +798,9 @@ public class EconMod implements ModInitializer {
         private static boolean spend(ServerPlayerEntity p, long amount, String why) {
             Acc a = acc(p.getUuid());
             if (a.wallet + a.bank < amount) { msg(p, "Недостаточно средств (" + fmt(amount) + " ₭)"); return false; }
+            long charged = amount;
             if (a.wallet >= amount) a.wallet -= amount; else { amount -= a.wallet; a.wallet = 0; a.bank -= amount; }
-            a.spent += amount; a.lastDaily = save.day; saveDirty = true; return true;
+            a.spent += charged; a.lastDaily = save.day; saveDirty = true; return true;
         }
         private static void earn(ServerPlayerEntity p, long amount, String why) {
             if (amount <= 0) return;
