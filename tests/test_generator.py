@@ -112,6 +112,23 @@ class GeneratorTests(unittest.TestCase):
             with self.subTest(feature=feature):
                 self.assertIn(feature, source)
 
+
+    def test_quality_fixes_are_generated(self):
+        source = (self.outputs[0] / "src/main/java/com/econgrowth/EconMod.java").read_text(encoding="utf-8")
+        checks = (
+            "new WanderAroundFarGoal(this, 0.85)",
+            "int tw = Math.min(116, available / TABS.length)",
+            "addDrawableChild(btn(sx + i * tw, 42",
+            "int y = 120, rh = 22",
+            "int ry=y+12+i*44",
+            "getSavePath(WorldSavePath.ROOT).resolve(\"econgrowth.dat\")",
+            "p.dropItem(purchased, false)",
+            "a.spent += charged",
+        )
+        for expected in checks:
+            with self.subTest(expected=expected):
+                self.assertIn(expected, source)
+
     def test_mod_metadata_targets_supported_runtime(self):
         metadata = json.loads(
             (self.outputs[0] / "src/main/resources/fabric.mod.json").read_text(encoding="utf-8")
