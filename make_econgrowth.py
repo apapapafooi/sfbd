@@ -695,17 +695,21 @@ public class EconMod implements ModInitializer {
             if (i == null) return null;
             return Registries.ITEM.get(i);
         }
-        private static double price(String id) {
-            Double base = cfg.prices.get(id); if (base == null) return 0;
-            // Inventory and daily trade flow feed the isolated balanced price engine.
+        private static long marketQuote(String id) {
+            Double base = cfg.prices.get(id); if (base == null) return 0L;
+            // Store only the underlying market quote. Inflation and temporary events
+            // are presentation modifiers and must never compound into tomorrow's base.
             long baseUnits = Math.max(1L, Math.round(base * 100.0));
             long stock = Math.max(0L, Math.round(save.supply.getOrDefault(id, 400.0)));
             long flow = save.dailyMarketFlow == null ? 0L : save.dailyMarketFlow.getOrDefault(id, 0L);
             long previous = save.marketQuotes == null ? baseUnits : save.marketQuotes.getOrDefault(id, baseUnits);
-            long quote = com.econgrowth.common.market.MarketPriceEngine.nextPrice(
+            return com.econgrowth.common.market.MarketPriceEngine.nextPrice(
                     baseUnits, previous, stock, 400L, flow, 500L,
                     Math.max(1L, baseUnits / 5L), Math.max(baseUnits, baseUnits * 5L));
-            double result = (quote / 100.0) * save.inflation * eventMult();
+        }
+        private static double price(String id) {
+            Double base = cfg.prices.get(id); if (base == null) return 0;
+            double result = (marketQuote(id) / 100.0) * save.inflation * eventMult();
             if (save.hot.contains(id)) result *= 1.12;
             return Math.max(base * 0.2, Math.min(base * 5.0, result));
         }
@@ -1267,8 +1271,7 @@ public class EconMod implements ModInitializer {
             if (save.dailyMarketFlow == null) save.dailyMarketFlow = new HashMap<>();
             // Persist each product's new bounded quote at the daily market close.
             for (String id : cfg.prices.keySet()) {
-                double current = price(id);
-                save.marketQuotes.put(id, Math.max(1L, Math.round(current * 100.0)));
+                save.marketQuotes.put(id, Math.max(1L, marketQuote(id)));
             }
             save.dailyMarketFlow.clear();
             save.supply.replaceAll((k, v) -> v * 0.85);
