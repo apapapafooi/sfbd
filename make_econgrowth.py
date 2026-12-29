@@ -326,6 +326,7 @@ public class EconMod implements ModInitializer {
     public static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     public static Cfg cfg = new Cfg();
     public static volatile String openRequest = null;
+    public static volatile String selectedTrader = "farmer";
     public static Identifier id(String p) { return Identifier.of(ID, p); }
 
     @Override public void onInitialize() {
@@ -428,6 +429,7 @@ public class EconMod implements ModInitializer {
         public Contract contract;
         public Map<String, Integer> jobXp = new HashMap<>();
         public Map<String, Integer> jobLvl = new HashMap<>();
+        public Map<String, Integer> traderRep = new HashMap<>();
         public Set<String> milestones = new HashSet<>();
     }
     public static class Biz {
@@ -453,7 +455,7 @@ public class EconMod implements ModInitializer {
         public List<JobRow> jobs = new ArrayList<>();
     }
     public static class Row { public String id, name; public double sell, buy; public boolean hot; }
-    public static class TraderRow { public String id, name, specialty; public long capital; public int stock; }
+    public static class TraderRow { public String id, name, specialty; public long capital; public int stock, reputation; public boolean selected; }
     public static class BizRow { public String id, name; public int level; public long pending, up, fix, ins, insured; public boolean broken; }
     public static class TypeRow { public String id, name; public long cost, income; }
     public static class JobRow { public String id, name, desc; public int lvl, xp, need; public boolean active; }
@@ -506,7 +508,10 @@ public class EconMod implements ModInitializer {
         }
         @Override public ActionResult interactMob(PlayerEntity player, Hand hand) {
             if (getWorld().isClient) return ActionResult.SUCCESS;
-            openRequest = kind.equals("banker") ? "bank" : kind.startsWith("trader:") ? "traders" : "market";
+            if (kind.startsWith("trader:")) {
+                selectedTrader = kind.substring("trader:".length());
+                openRequest = "traders";
+            } else openRequest = kind.equals("banker") ? "bank" : "market";
             Econ.dirty = true; Econ.wantFull = true;
             return ActionResult.SUCCESS;
         }
@@ -753,15 +758,21 @@ public class EconMod implements ModInitializer {
             for (int i=0;i<inv.size();i++) if (inv.getStack(i).isOf(it)) have += inv.getStack(i).getCount();
             int n = Math.min(Math.max(1,count), Math.min(have, Math.max(0,t.stock)));
             if (n <= 0) { msg(p, "У торговца закончился спрос или у тебя нет товара."); return; }
-            long unit = Math.max(1, Math.round(price(itemId) * (1-cfg.salesTax) * traderMultiplier(traderId,itemId)));
+            Acc account = acc(p.getUuid());
+            if (account.traderRep == null) account.traderRep = new HashMap<>();
+            int reputation = account.traderRep.getOrDefault(traderId, 0);
+            double loyaltyBonus = 1.0 + Math.min(0.20, reputation * 0.01);
+            long unit = Math.max(1, Math.round(price(itemId) * (1-cfg.salesTax) * traderMultiplier(traderId,itemId) * loyaltyBonus));
             long payout = Math.min(t.capital, unit * n);
             n = (int)Math.min(n, payout / unit);
             if (n <= 0) { msg(p, "У торговца недостаточно денег."); return; }
             inv.remove(stack -> stack.isOf(it), n, inv);
             payout = unit * n; t.capital -= payout; t.stock -= n;
             earn(p,payout,"npc_trade"); save.supply.merge(itemId,(double)n,Double::sum);
+            account.traderRep.put(traderId, Math.min(20, reputation + Math.max(1, n / 16)));
             saveDirty=true; dirty=true;
-            msg(p, "Продано "+n+"× торговцу «"+t.name+"» за "+fmt(payout)+" ₭");
+            int newRep = account.traderRep.get(traderId);
+            msg(p, "Продано "+n+"× торговцу «"+t.name+"» за "+fmt(payout)+" ₭. Репутация: "+newRep+"/20");
         }
         public static void sell(ServerPlayerEntity p, String id, int cnt) {
             Item it = item(id); if (it == null) return;
@@ -1071,7 +1082,14 @@ public class EconMod implements ModInitializer {
 
             if (wantFull) {
                 s.hot.addAll(save.hot);
-                for (Trader t : save.traders.values()) { TraderRow tr = new TraderRow(); tr.id=t.id; tr.name=t.name; tr.specialty=t.specialty; tr.capital=t.capital; tr.stock=t.stock; s.traders.add(tr); }
+                for (Trader t : save.traders.values()) {
+                    TraderRow tr = new TraderRow(); tr.id=t.id; tr.name=t.name; tr.specialty=t.specialty;
+                    tr.capital=t.capital; tr.stock=t.stock;
+                    if (a.traderRep == null) a.traderRep = new HashMap<>();
+                    tr.reputation = a.traderRep.getOrDefault(t.id, 0);
+                    tr.selected = t.id.equals(selectedTrader);
+                    s.traders.add(tr);
+                }
                 for (String id : cfg.prices.keySet()) {
                     Row r = new Row(); r.id = id; Item it = item(id);
                     r.name = it == null ? id : it.getName().getString();
@@ -1238,23 +1256,24 @@ public class EconMod implements ModInitializer {
                             + "§7 / пок. §c" + String.format("%.1f", r.buy));
                     addDrawableChild(btn(cx + 60, ry - 4, 62, "Продать", () -> Client.act("sell", r.id, amount())));
                     addDrawableChild(btn(cx + 126, ry - 4, 62, "Купить", () -> Client.act("buy", r.id, amount())));
-                    addDrawableChild(btn(cx - 8, ry - 4, 64, "Торговцу", () -> Client.act("trader_sell", "farmer|"+r.id, amount())));
+                    addDrawableChild(btn(cx - 8, ry - 4, 64, "Скупщику", () -> Client.act("trader_sell", selectedTrader+"|"+r.id, amount())));
                 }
                 addDrawableChild(btn(lx, height - 66, 70, "← стр.", () -> { page = Math.max(0, page - 1); refresh(); }));
                 addDrawableChild(btn(lx + 76, height - 66, 70, "стр. →", () -> { if ((page + 1) * per < filtered.size()) page++; refresh(); }));
             } else if (tab.equals("traders")) {
-                lines.add("§6Живой рынок §7• торговцы сами пополняют капитал и запасы каждый игровой день.");
-                lines.add("§7Выбирай специализацию: профильный товар принимают дороже обычного.");
+                lines.add("§6Живой рынок §7• ассортимент, капитал и спрос обновляются каждый игровой день.");
+                lines.add("§7Выбери скупщика: профильные товары он принимает дороже.");
                 int i=0;
                 for (TraderRow t : s.traders) {
                     int ry=y+12+i*38;
-                    lines.add("§e"+t.name+" §7— "+t.specialty);
-                    lines.add("§7Капитал §a"+Econ.fmt(t.capital)+" ₭ §7• запас спроса §f"+t.stock+" ед.");
-                    String preferred = t.id.equals("farmer") ? "minecraft:wheat" : t.id.equals("miner") ? "minecraft:iron_ingot" : t.id.equals("forester") ? "minecraft:oak_log" : "minecraft:leather";
-                    addDrawableChild(btn(cx+92,ry+12,96,"Продать товар",() -> Client.act("trader_sell",t.id+"|"+preferred,amount())));
+                    lines.add((t.selected ? "§6▶ " : "§e") + t.name + " §7— "+t.specialty);
+                    lines.add("§7Капитал §a"+Econ.fmt(t.capital)+" ₭ §7• спрос §f"+t.stock+" ед. §7• доверие §b"+t.reputation+"/20");
+                    addDrawableChild(btn(cx+92,ry+12,96,t.selected ? "Выбран" : "Выбрать",() -> {
+                        selectedTrader=t.id; tab="market"; page=0; searchText=""; refresh();
+                    }));
                     i++;
                 }
-                lines.add("§7Подсказка: в разделе «Рынок» можно отправлять торговцу любой доступный товар.");
+                lines.add("§7Торговля повышает доверие: на максимуме бонус к цене достигает 20%.");
             } else if (tab.equals("business")) {
                 lines.add("§eСлотов: §f" + s.bizCount + "/" + s.slots + "   §eДоход: §a" + s.incomeText + " ₭/день");
                 int i = 0;
