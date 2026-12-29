@@ -453,7 +453,7 @@ public class EconMod implements ModInitializer {
     public static class NpcOrder {
         public String id, traderId, itemId, claimedBy = "";
         public int amount, delivered;
-        public long reward, paid, expiresDay;
+        public long reward, paid, escrow, expiresDay;
     }
     public static class Trader {
         public String id, name, specialty, entity = "";
@@ -817,6 +817,10 @@ public class EconMod implements ModInitializer {
             if (save.npcOrders == null) save.npcOrders = new ArrayList<>();
             for (NpcOrder expired : new ArrayList<>(save.npcOrders)) {
                 if (expired == null || expired.expiresDay < save.day || expired.delivered >= expired.amount) {
+                    if (expired != null && expired.escrow > expired.paid) {
+                        Trader ownerTrader = save.traders.get(expired.traderId);
+                        if (ownerTrader != null) ownerTrader.capital = Math.min(80000, ownerTrader.capital + expired.escrow - expired.paid);
+                    }
                     if (expired != null && expired.claimedBy != null) {
                         Acc owner = save.accounts.get(expired.claimedBy);
                         if (owner != null && expired.id != null && expired.id.equals(owner.activeNpcOrder)) owner.activeNpcOrder = "";
@@ -827,7 +831,7 @@ public class EconMod implements ModInitializer {
             Random random = new Random(save.day * 104729L + 0x51A7L);
             for (Trader trader : save.traders.values()) {
                 boolean exists = save.npcOrders.stream().anyMatch(o -> o.traderId.equals(trader.id));
-                if (exists || trader.capital < 250) continue;
+                if (exists || trader.capital < 250 || trader.stock <= 0) continue;
                 List<String> candidates = new ArrayList<>();
                 for (String id : cfg.prices.keySet()) if (item(id) != null && traderMultiplier(trader.id, id) > 1.05) candidates.add(id);
                 if (candidates.isEmpty()) continue;
@@ -836,6 +840,7 @@ public class EconMod implements ModInitializer {
                 double unit = Math.max(1, price(chosen) * traderMultiplier(trader.id, chosen));
                 int amount = Math.max(1, Math.min(24, (int)(trader.capital / Math.max(1, unit * 1.12))));
                 amount = Math.min(amount, 6 + random.nextInt(13));
+                amount = Math.min(amount, trader.stock);
                 long reward = Math.max(1, Math.round(unit * amount * 1.12));
                 if (reward > trader.capital) {
                     amount = (int)Math.max(1, trader.capital / Math.max(1, Math.round(unit * 1.12)));
@@ -844,7 +849,9 @@ public class EconMod implements ModInitializer {
                 NpcOrder order = new NpcOrder();
                 order.id = trader.id + "_" + save.day + "_" + (save.seq++);
                 order.traderId = trader.id; order.itemId = chosen; order.amount = amount;
-                order.reward = Math.min(trader.capital, reward); order.expiresDay = save.day + 2 + random.nextInt(3);
+                order.reward = Math.min(trader.capital, reward);
+                order.escrow = order.reward; trader.capital -= order.escrow;
+                order.expiresDay = save.day + 2 + random.nextInt(3);
                 save.npcOrders.add(order);
             }
             saveDirty = true;
@@ -877,11 +884,11 @@ public class EconMod implements ModInitializer {
             if (n <= 0) { msg(p, "У тебя нет нужного предмета: " + itemName(order.itemId)); return; }
             Trader trader = save.traders.get(order.traderId);
             if (trader == null) { msg(p, "Торговец больше не работает."); return; }
-            long payout = n == remaining ? order.reward - order.paid : Math.max(1, order.reward * n / order.amount);
-            payout = Math.min(payout, trader.capital);
-            if (payout <= 0) { msg(p, "У торговца закончились деньги. Заказ приостановлен."); return; }
+            long payout = n == remaining ? order.escrow - order.paid : Math.max(1, order.reward * n / order.amount);
+            payout = Math.min(payout, Math.max(0, order.escrow - order.paid));
+            if (payout <= 0) { msg(p, "Выплата по заказу недоступна. Обратись к другому торговцу."); return; }
             inv.remove(stack -> stack.isOf(wanted), n, inv);
-            order.delivered += n; order.paid += payout; trader.capital -= payout;
+            order.delivered += n; order.paid += payout;
             trader.stock = Math.max(0, trader.stock - n);
             save.supply.merge(order.itemId, (double)n, Double::sum);
             earn(p, payout, "npc_order");
