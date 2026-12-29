@@ -1261,7 +1261,7 @@ public class EconMod implements ModInitializer {
             for (int row = 0; row < 3; row++) {
                 for (int col = 0; col < 3; col++) {
                     ctx.drawTexture(tex, dx[col], dy[row], dw[col], dh[row],
-                            (float) uv[col], (float) uv[row], (float) us[col], (float) us[row], 64, 64);
+                            (float) uv[col], (float) uv[row], us[col], us[row], 64, 64);
                 }
             }
         }
