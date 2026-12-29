@@ -772,7 +772,15 @@ public class EconMod implements ModInitializer {
         }
         private static void refreshNpcOrders() {
             if (save.npcOrders == null) save.npcOrders = new ArrayList<>();
-            save.npcOrders.removeIf(o -> o == null || o.expiresDay < save.day || o.delivered >= o.amount);
+            for (NpcOrder expired : new ArrayList<>(save.npcOrders)) {
+                if (expired == null || expired.expiresDay < save.day || expired.delivered >= expired.amount) {
+                    if (expired != null && expired.claimedBy != null) {
+                        Acc owner = save.accounts.get(expired.claimedBy);
+                        if (owner != null && expired.id != null && expired.id.equals(owner.activeNpcOrder)) owner.activeNpcOrder = "";
+                    }
+                    save.npcOrders.remove(expired);
+                }
+            }
             Random random = new Random(save.day * 104729L + 0x51A7L);
             for (Trader trader : save.traders.values()) {
                 boolean exists = save.npcOrders.stream().anyMatch(o -> o.traderId.equals(trader.id));
