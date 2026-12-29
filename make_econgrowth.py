@@ -292,6 +292,7 @@ import net.minecraft.entity.SpawnGroup;
 import net.minecraft.entity.ai.goal.LookAroundGoal;
 import net.minecraft.entity.ai.goal.LookAtEntityGoal;
 import net.minecraft.entity.ai.goal.SwimGoal;
+import net.minecraft.entity.ai.goal.WanderAroundFarGoal;
 import net.minecraft.entity.attribute.DefaultAttributeContainer;
 import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.damage.DamageSource;
@@ -563,8 +564,10 @@ public class EconMod implements ModInitializer {
         }
         @Override protected void initGoals() {
             goalSelector.add(1, new SwimGoal(this));
-            goalSelector.add(2, new LookAtEntityGoal(this, PlayerEntity.class, 6.0f));
-            goalSelector.add(3, new LookAroundGoal(this));
+            goalSelector.add(2, new LookAtEntityGoal(this, PlayerEntity.class, 8.0f));
+            // Traders now visibly move around the square instead of standing frozen.
+            goalSelector.add(5, new WanderAroundFarGoal(this, 0.65));
+            goalSelector.add(6, new LookAroundGoal(this));
         }
         @Override public ActionResult interactMob(PlayerEntity player, Hand hand) {
             if (getWorld().isClient) return ActionResult.SUCCESS;
@@ -811,9 +814,12 @@ public class EconMod implements ModInitializer {
 
         private static boolean spend(ServerPlayerEntity p, long amount, String why) {
             Acc a = acc(p.getUuid());
+            if (amount <= 0) { msg(p, "Сумма должна быть положительной."); return false; }
             if (a.wallet + a.bank < amount) { msg(p, "Недостаточно средств (" + fmt(amount) + " ₭)"); return false; }
+            long charged = amount;
             if (a.wallet >= amount) a.wallet -= amount; else { amount -= a.wallet; a.wallet = 0; a.bank -= amount; }
-            a.spent += amount; a.lastDaily = save.day; saveDirty = true; return true;
+            // Record the full transaction, not only the bank-funded remainder.
+            a.spent += charged; a.lastDaily = save.day; saveDirty = true; return true;
         }
         private static void earn(ServerPlayerEntity p, long amount, String why) {
             if (amount <= 0) return;
