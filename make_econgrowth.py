@@ -1136,6 +1136,7 @@ public class EconMod implements ModInitializer {
                     } catch (Exception ignored) {}
                 }
                 save.traders.remove("caravan");
+                if ("caravan".equals(selectedTrader)) selectedTrader = "farmer";
                 save.npcOrders.removeIf(o -> "caravan".equals(o.traderId));
                 save.marketNews = "Караван покинул поселение";
                 caravan = null; saveDirty = true;
