@@ -498,7 +498,7 @@ public class EconMod implements ModInitializer {
     // ======================= ПОСТРОЙКИ =======================
     public static class Build {
         // L — массив слоёв по высоте; каждый слой — массив строк (XZ-плоскость)
-        private static final String[][][] L = {
+        private static final String[][] L = {
             { // слой 0 — пол
                 "PPPPPPP","PPPPPPP","PPPPPPP","PPPPPPP","PPPPPPP","PPPPPPP","PPPPPPP"
             },
