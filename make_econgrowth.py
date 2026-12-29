@@ -997,6 +997,14 @@ public class EconMod implements ModInitializer {
             if (remaining > 0) { msg(p, "Недостаточно места в инвентаре."); return; }
             long cost = Math.round(buyPrice(id) * cnt);
             if (!spend(p, cost, "buy")) return;
+            if (!inventory.insertStack(purchase)) {
+                // Capacity was prevalidated; this is a defensive rollback path.
+                acc(p.getUuid()).wallet += cost;
+                acc(p.getUuid()).spent = Math.max(0, acc(p.getUuid()).spent - cost);
+                saveDirty = true;
+                msg(p, "Покупка отменена: не удалось поместить предметы в инвентарь.");
+                return;
+            }
             save.supply.merge(id, -(double) cnt, Double::sum);
             save.dailyMarketFlow.merge(id, (long) cnt, Long::sum);
             dirty = true; saveDirty = true;
