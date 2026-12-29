@@ -1770,6 +1770,100 @@ public final class MarketPriceEngine {
     }
 }
 ''')
+    w(base + 'economy/AccountBook.java', r'''package com.econgrowth.common.economy;
+
+import java.util.*;
+
+/** Immutable account ledger. Transfers either debit and credit together or do nothing. */
+public final class AccountBook {
+    public record Entry(String id, String from, String to, long amount, String reason) {
+        public Entry {
+            if (id == null || id.isBlank() || from == null || to == null || reason == null
+                    || amount <= 0 || from.equals(to))
+                throw new IllegalArgumentException("Invalid ledger entry");
+        }
+    }
+    private final Map<String, Money> balances;
+    private final List<Entry> journal;
+
+    public AccountBook(Map<String, Money> openingBalances) {
+        Map<String, Money> copy = new LinkedHashMap<>();
+        openingBalances.forEach((id, money) -> {
+            if (id == null || id.isBlank() || money == null) throw new IllegalArgumentException("Invalid account");
+            copy.put(id, money);
+        });
+        balances = Collections.unmodifiableMap(copy);
+        journal = List.of();
+    }
+    private AccountBook(Map<String, Money> balances, List<Entry> journal) {
+        this.balances = Collections.unmodifiableMap(new LinkedHashMap<>(balances));
+        this.journal = List.copyOf(journal);
+    }
+    public Money balance(String account) {
+        Money value = balances.get(account);
+        if (value == null) throw new IllegalArgumentException("Unknown account: " + account);
+        return value;
+    }
+    public List<Entry> journal() { return journal; }
+    public AccountBook transfer(String id, String from, String to, long amount, String reason) {
+        if (journal.stream().anyMatch(e -> e.id().equals(id)))
+            throw new IllegalArgumentException("Duplicate transaction id");
+        Entry entry = new Entry(id, from, to, amount, reason);
+        Money source = balance(from);
+        Money destination = balance(to);
+        Money nextSource = source.minus(new Money(amount));
+        Money nextDestination = destination.plus(new Money(amount));
+        Map<String, Money> next = new LinkedHashMap<>(balances);
+        next.put(from, nextSource);
+        next.put(to, nextDestination);
+        List<Entry> history = new ArrayList<>(journal);
+        history.add(entry);
+        return new AccountBook(next, history);
+    }
+}
+''')
+    w(base + 'economy/Escrow.java', r'''package com.econgrowth.common.economy;
+
+import java.util.*;
+
+/** Order escrow: reserve once, settle once, refund unspent funds on cancellation/expiry. */
+public final class Escrow {
+    public enum State { OPEN, SETTLED, REFUNDED }
+    private final String id;
+    private final long reserved;
+    private final long spent;
+    private final State state;
+
+    public Escrow(String id, long reserved) {
+        if (id == null || id.isBlank() || reserved <= 0) throw new IllegalArgumentException("Invalid escrow");
+        this.id = id; this.reserved = reserved; this.spent = 0; this.state = State.OPEN;
+    }
+    private Escrow(String id, long reserved, long spent, State state) {
+        this.id=id; this.reserved=reserved; this.spent=spent; this.state=state;
+    }
+    public String id() { return id; }
+    public long reserved() { return reserved; }
+    public long spent() { return spent; }
+    public long refundable() { return reserved - spent; }
+    public State state() { return state; }
+    public Escrow spend(long amount) {
+        requireOpen();
+        if (amount <= 0 || amount > refundable()) throw new IllegalArgumentException("Invalid escrow spend");
+        return new Escrow(id, reserved, Math.addExact(spent, amount), State.OPEN);
+    }
+    public Escrow settle() {
+        requireOpen();
+        return new Escrow(id, reserved, spent, State.SETTLED);
+    }
+    public Escrow refund() {
+        requireOpen();
+        return new Escrow(id, reserved, spent, State.REFUNDED);
+    }
+    private void requireOpen() {
+        if (state != State.OPEN) throw new IllegalStateException("Escrow is already closed");
+    }
+}
+''')
     w(base + 'market/MarketItem.java', r'''package com.econgrowth.common.market;
 
 /** Immutable product definition and current market quote. */
@@ -1894,6 +1988,56 @@ class MarketPriceEngineTest {
     @Test void invalidParametersFailFast() {
         assertThrows(IllegalArgumentException.class,
                 () -> MarketPriceEngine.nextPrice(0, 100, 0, 10, 0, 10, 1, 1000));
+    }
+}
+''')
+    w('src/test/java/com/econgrowth/common/economy/AccountBookTest.java', r'''package com.econgrowth.common.economy;
+
+import org.junit.jupiter.api.Test;
+import java.util.Map;
+import static org.junit.jupiter.api.Assertions.*;
+
+class AccountBookTest {
+    private AccountBook opening() {
+        return new AccountBook(Map.of("player", new Money(100), "market", new Money(500)));
+    }
+    @Test void transferIsAtomicAndAudited() {
+        AccountBook next = opening().transfer("tx-1", "player", "market", 40, "market purchase");
+        assertEquals(60, next.balance("player").units());
+        assertEquals(540, next.balance("market").units());
+        assertEquals(1, next.journal().size());
+    }
+    @Test void failedTransferLeavesOriginalUntouched() {
+        AccountBook original = opening();
+        assertThrows(IllegalArgumentException.class,
+                () -> original.transfer("tx-2", "player", "market", 101, "purchase"));
+        assertEquals(100, original.balance("player").units());
+        assertTrue(original.journal().isEmpty());
+    }
+    @Test void duplicateTransactionCannotBeReplayed() {
+        AccountBook once = opening().transfer("tx-3", "player", "market", 10, "purchase");
+        assertThrows(IllegalArgumentException.class,
+                () -> once.transfer("tx-3", "player", "market", 10, "replay"));
+    }
+}
+''')
+    w('src/test/java/com/econgrowth/common/economy/EscrowTest.java', r'''package com.econgrowth.common.economy;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class EscrowTest {
+    @Test void partialSpendLeavesCorrectRefund() {
+        Escrow escrow = new Escrow("order-1", 100).spend(35);
+        assertEquals(65, escrow.refundable());
+        assertEquals(Escrow.State.REFUNDED, escrow.refund().state());
+    }
+    @Test void cannotOverspend() {
+        assertThrows(IllegalArgumentException.class, () -> new Escrow("order-2", 50).spend(51));
+    }
+    @Test void closedEscrowCannotBeReused() {
+        Escrow closed = new Escrow("order-3", 50).settle();
+        assertThrows(IllegalStateException.class, closed::refund);
     }
 }
 ''')
