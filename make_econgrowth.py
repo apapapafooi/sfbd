@@ -119,6 +119,17 @@ def textures():
     rect(s,20,24,8,8,apron); rect(s,44,28,4,4,skin); rect(s,4,29,12,3,shoe)
     grain(s,7,6,(0,0,64,32)); png(A+'entity/merchant.png',s)
 
+    # GUI: тёмная фактурная панель с тонкой золотой рамкой (9-slice, 64x64).
+    g = canvas(64,(22,29,41,255))
+    grain(g,41,5,(8,8,56,56))
+    rect(g,0,0,64,2,(92,70,34,255)); rect(g,0,62,64,2,(92,70,34,255))
+    rect(g,0,0,2,64,(92,70,34,255)); rect(g,62,0,2,64,(92,70,34,255))
+    rect(g,2,2,60,1,(202,157,65,255)); rect(g,2,61,60,1,(202,157,65,255))
+    rect(g,2,2,1,60,(202,157,65,255)); rect(g,61,2,1,60,(202,157,65,255))
+    for x in (4,59):
+        for y in (4,59): rect(g,x,y,1,1,(245,207,112,255))
+    png(A+'gui/panel.png',g)
+
 def resources():
     R = 'src/main/resources/'
     items={'coin':'Монета (1 ₭)','banknote':'Банкнота (100 ₭)','cheque':'Чек (1000 ₭)',
@@ -1238,6 +1249,23 @@ public class EconMod implements ModInitializer {
             if (!part.getString().isEmpty()) out.append(part);
             return out;
         }
+        // Девятисегментная отрисовка: углы рамки не растягиваются.
+        private void drawPanel(DrawContext ctx, int x, int y, int w, int h) {
+            Identifier tex = Identifier.of(ID, "textures/gui/panel.png");
+            int b = 8, mid = 64 - b * 2;
+            int[] dx = {x, x + b, x + w - b};
+            int[] dy = {y, y + b, y + h - b};
+            int[] dw = {b, w - b * 2, b};
+            int[] dh = {b, h - b * 2, b};
+            int[] uv = {0, b, 64 - b};
+            int[] us = {b, mid, b};
+            for (int row = 0; row < 3; row++) {
+                for (int col = 0; col < 3; col++) {
+                    ctx.drawTexture(tex, dx[col], dy[row], (float) uv[col], (float) uv[row],
+                            dw[col], dh[row], us[col], dh[row] == b ? b : mid, 64, 64);
+                }
+            }
+        }
         @Override public void render(DrawContext ctx, int mx, int my, float delta) {
             renderBackground(ctx, mx, my, delta);
             int cx = width / 2;
@@ -1248,9 +1276,9 @@ public class EconMod implements ModInitializer {
 
             // Сначала фон панели, затем элементы управления, а текст — последним слоем.
             // Это гарантирует, что надписи не окажутся под фоном/виджетами.
-            ctx.fill(left, top, left + panelW, bottom, 0xE9161D29);
-            ctx.fill(left, top, left + panelW, top + 2, 0xFFE0B341);
-            ctx.fill(left + 1, top + 1, left + panelW - 1, top + 34, 0xB9232D3C);
+            drawPanel(ctx, left, top, panelW, bottom - top);
+            ctx.fill(left + 8, top + 8, left + panelW - 8, top + 34, 0xA51D2735);
+            ctx.fill(left + 12, top + 34, left + panelW - 12, top + 35, 0x806B552D);
             super.render(ctx, mx, my, delta);
 
             ctx.drawCenteredTextWithShadow(textRenderer, Text.literal("ECONGROWTH").formatted(Formatting.GOLD, Formatting.BOLD), cx, 7, 0xFFFFFF);
