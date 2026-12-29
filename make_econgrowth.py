@@ -466,7 +466,7 @@ public class EconMod implements ModInitializer {
         public List<JobRow> jobs = new ArrayList<>();
     }
     public static class Row { public String id, name; public double sell, buy; public boolean hot; }
-    public static class TraderRow { public String id, name, specialty; public long capital; public int stock, reputation; public boolean selected; }
+    public static class TraderRow { public String id, name, specialty; public long capital; public int stock, reputation, daysLeft; public boolean selected; }
     public static class OrderRow { public String id, trader, item, itemId; public int amount, delivered, daysLeft; public long reward; public boolean mine, claimed; }
     public static class BizRow { public String id, name; public int level; public long pending, up, fix, ins, insured; public boolean broken; }
     public static class TypeRow { public String id, name; public long cost, income; }
@@ -1239,6 +1239,7 @@ public class EconMod implements ModInitializer {
                 for (Trader t : save.traders.values()) {
                     TraderRow tr = new TraderRow(); tr.id=t.id; tr.name=t.name; tr.specialty=t.specialty;
                     tr.capital=t.capital; tr.stock=t.stock;
+                    tr.daysLeft = t.id.equals("caravan") ? (int)Math.max(0, save.caravanUntil-save.day) : 0;
                     if (a.traderRep == null) a.traderRep = new HashMap<>();
                     tr.reputation = a.traderRep.getOrDefault(t.id, 0);
                     tr.selected = t.id.equals(selectedTrader);
@@ -1432,7 +1433,8 @@ public class EconMod implements ModInitializer {
                 for (TraderRow t : s.traders) {
                     int ry=y+12+i*38;
                     lines.add((t.selected ? "§6▶ " : "§e") + t.name + " §7— "+t.specialty);
-                    lines.add("§7Капитал §a"+Econ.fmt(t.capital)+" ₭ §7• спрос §f"+t.stock+" ед. §7• доверие §b"+t.reputation+"/20");
+                    lines.add("§7Капитал §a"+Econ.fmt(t.capital)+" ₭ §7• спрос §f"+t.stock+" ед. §7• доверие §b"+t.reputation+"/20"
+                            + (t.id.equals("caravan") ? " §6• уезжает через "+t.daysLeft+" дн." : ""));
                     addDrawableChild(btn(cx+92,ry+12,96,t.selected ? "Выбран" : "Выбрать",() -> {
                         selectedTrader=t.id; tab="market"; page=0; searchText=""; refresh();
                     }));
@@ -1477,7 +1479,7 @@ public class EconMod implements ModInitializer {
                 } else lines.add("§7Выбери свободный заказ ниже. Одновременно доступен один.");
                 int oi=0;
                 for (OrderRow o : s.orders) {
-                    if (oi >= 4) break;
+                    if (oi >= 5) break;
                     int ry = y + 88 + oi * 34;
                     String status = o.mine ? "МОЙ " + o.delivered + "/" + o.amount : o.claimed ? "ЗАНЯТ" : "СВОБОДЕН";
                     lines.add("§e" + o.trader + " §7→ §f" + o.item + " ×" + o.amount + " §7• " + status);
