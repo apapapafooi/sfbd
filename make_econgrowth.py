@@ -44,7 +44,8 @@ def grain(c,seed,amp=10,box=None):
             c[y][x]=(max(0,min(255,p[0]+d)),max(0,min(255,p[1]+d)),max(0,min(255,p[2]+d)),p[3])
 
 def textures():
-    A='assets/econgrowth/textures/'; T=lambda a:(a[0],a[1],a[2],255)
+    A='src/main/resources/assets/econgrowth/textures/'
+    T=lambda a:(a[0],a[1],a[2],255)
     png(A+'item/coin.png', art([
         "................",".....oooooo.....","...ooyyyyyyoo...","..oyyllllllyyo..",
         "..oyyllyyllyyo..",".oyylllyylllyyo.",".oyyllyyyyllyyo.",".oyyllyyyyllyyo.",
@@ -119,42 +120,44 @@ def textures():
     grain(s,7,6,(0,0,64,32)); png(A+'entity/merchant.png',s)
 
 def resources():
+    R = 'src/main/resources/'
     items={'coin':'Монета (1 ₭)','banknote':'Банкнота (100 ₭)','cheque':'Чек (1000 ₭)',
            'bank_card':'Банковская карта','license':'Лицензия на бизнес'}
     blocks={'cash_register':'Касса','atm':'Банкомат','market_terminal':'Рыночный терминал','counter':'Прилавок'}
     for k in items:
-        w('assets/econgrowth/models/item/%s.json'%k,
+        w(R+'assets/econgrowth/models/item/%s.json'%k,
           '{"parent":"minecraft:item/generated","textures":{"layer0":"econgrowth:item/%s"}}'%k)
     for k in blocks:
-        w('assets/econgrowth/blockstates/%s.json'%k,'{"variants":{"":{"model":"econgrowth:block/%s"}}}'%k)
-        w('assets/econgrowth/models/block/%s.json'%k,
+        w(R+'assets/econgrowth/blockstates/%s.json'%k,'{"variants":{"":{"model":"econgrowth:block/%s"}}}'%k)
+        w(R+'assets/econgrowth/models/block/%s.json'%k,
           '{"parent":"minecraft:block/cube_bottom_top","textures":{"top":"econgrowth:block/%s_top",'
           '"side":"econgrowth:block/%s_side","bottom":"minecraft:block/oak_planks"}}'%(k,k))
-        w('assets/econgrowth/models/item/%s.json'%k,'{"parent":"econgrowth:block/%s"}'%k)
+        w(R+'assets/econgrowth/models/item/%s.json'%k,'{"parent":"econgrowth:block/%s"}'%k)
     ru={}
     for k,v in items.items(): ru['item.econgrowth.'+k]=v
     for k,v in blocks.items(): ru['block.econgrowth.'+k]=v
     ru.update({'entity.econgrowth.merchant':'Торговец','key.econgrowth.open':'Открыть экономику','category.econgrowth':'EconGrowth'})
-    w('assets/econgrowth/lang/ru_ru.json',json.dumps(ru,ensure_ascii=False,indent=2))
+    w(R+'assets/econgrowth/lang/ru_ru.json',json.dumps(ru,ensure_ascii=False,indent=2))
     en=dict(ru); en.update({'item.econgrowth.coin':'Coin (1)','item.econgrowth.banknote':'Banknote (100)',
         'item.econgrowth.cheque':'Cheque (1000)','item.econgrowth.bank_card':'Bank Card','item.econgrowth.license':'Business License',
         'block.econgrowth.cash_register':'Cash Register','block.econgrowth.atm':'ATM','block.econgrowth.market_terminal':'Market Terminal',
         'block.econgrowth.counter':'Counter','entity.econgrowth.merchant':'Merchant','key.econgrowth.open':'Open Economy'})
-    w('assets/econgrowth/lang/en_us.json',json.dumps(en,ensure_ascii=False,indent=2))
-    w('data/econgrowth/recipe/bank_card.json',
+    w(R+'assets/econgrowth/lang/en_us.json',json.dumps(en,ensure_ascii=False,indent=2))
+    w(R+'data/econgrowth/recipe/bank_card.json',
       '{"type":"minecraft:crafting_shaped","pattern":["GGG","PRP","GGG"],'
       '"key":{"G":{"item":"minecraft:gold_nugget"},"P":{"item":"minecraft:paper"},"R":{"item":"minecraft:redstone"}},'
       '"result":{"id":"econgrowth:bank_card","count":1}}')
-    w('data/econgrowth/recipe/license.json',
+    w(R+'data/econgrowth/recipe/license.json',
       '{"type":"minecraft:crafting_shaped","pattern":["PPP","PGP","PEP"],'
       '"key":{"P":{"item":"minecraft:paper"},"G":{"item":"minecraft:gold_ingot"},"E":{"item":"minecraft:emerald"}},'
       '"result":{"id":"econgrowth:license","count":1}}')
-    w('pack.mcmeta','{"pack":{"description":"EconGrowth","pack_format":34,"supported_formats":[34,99]}}')
-    w('fabric.mod.json','''{
+    w(R+'pack.mcmeta','{"pack":{"description":"EconGrowth","pack_format":34,"supported_formats":[34,99]}}')
+    w(R+'fabric.mod.json','''{
   "schemaVersion": 1, "id": "econgrowth", "version": "1.1.0",
-  "name": "EconGrowth", "description": "...",
+  "name": "EconGrowth", "description": "Валюта, рынок, профессии, бизнесы, инвестиции и NPC для одиночной игры.",
   "license": "MIT",
-  "entrypoints": { ... }
+  "entrypoints": { "main": ["com.econgrowth.EconMod"], "client": ["com.econgrowth.EconMod$Client"] },
+  "depends": { "fabricloader": ">=0.16.0", "minecraft": "~1.21.1", "java": ">=21", "fabric-api": "*" }
 }''')
 
 def build_files():
@@ -373,6 +376,11 @@ public class EconMod implements ModInitializer {
             business.put("bank",   new Biz("Филиал банка", 60000,  2800,  700, "minecraft:quartz_block"));
             business.put("port",   new Biz("Порт",        120000,  5200, 1400, "minecraft:prismarine_bricks"));
         }
+        public String deliverPick(Random r) {
+            List<String> pool = new ArrayList<>();
+            for (String k : prices.keySet()) if (food.contains(k) || k.endsWith("_ingot") || k.endsWith("_log") || k.equals("minecraft:string") || k.equals("minecraft:leather")) pool.add(k);
+            return pool.isEmpty() ? "minecraft:wheat" : pool.get(r.nextInt(pool.size()));
+        }
         public static void load() {
             try {
                 Path p = FabricLoader.getInstance().getConfigDir().resolve("econgrowth.json");
@@ -499,242 +507,231 @@ public class EconMod implements ModInitializer {
         };
         private static Block pal(char c, Block accent) {
             switch (c) {
-                case 'P': case '#': return Blocks.OAK_PLANKS;
-                case 'L': return Blocks.STRIPPED_OAK_LOG;
-                case 'W': return Blocks.GLASS_PANE;
-                case 'S': return accent;
+                case 'P': return Blocks.OAK_PLANKS;
+                case 'L': return Blocks.OAK_LOG;
+                case 'W': return Blocks.OAK_WOOD;
+                case 'S': return Blocks.STONE_SLAB;
                 case 'l': return Blocks.LANTERN;
+                case '#': return Blocks.GLASS_PANE;
                 case 'C': return Content.COUNTER;
                 case 'R': return Content.REGISTER;
                 case 'T': return Content.TERMINAL;
                 case 'A': return Content.ATM;
-                case '.': return Blocks.AIR;
-                default: return null;
+                default: return Blocks.AIR;
             }
         }
         public static void shop(ServerWorld w, BlockPos o, Block accent) {
-            for (int y = 0; y < L.length; y++)
-                for (int z = 0; z < L[y].length; z++)
-                    for (int x = 0; x < L[y][z].length(); x++) {
-                        Block b = pal(L[y][z].charAt(x), accent);
-                        if (b != null) w.setBlockState(o.add(x, y, z), b.getDefaultState(), Block.NOTIFY_ALL);
+            for (int ly = 0; ly < L.length; ly++) {
+                for (int lx = 0; lx < L[0].length; lx++) {
+                    String row = L[ly];
+                    for (int lz = 0; lz < row.length(); lz++) {
+                        char c = row.charAt(lz);
+                        if (c == '.') continue;
+                        BlockPos p = o.add(lx, ly, lz);
+                        w.setBlockState(p, pal(c, accent).getDefaultState(), 3);
                     }
+                }
+            }
         }
     }
 
     // ======================= ЭКОНОМИКА =======================
     public static class Econ {
-        public static volatile Snap snap = new Snap();
-        public static volatile int rev = 0;
-        public static volatile boolean dirty = true, wantFull = false;
+        private static final Block[] ORES = {Blocks.COAL_ORE,Blocks.IRON_ORE,Blocks.COPPER_ORE,Blocks.GOLD_ORE,
+                Blocks.REDSTONE_ORE,Blocks.LAPIS_ORE,Blocks.DIAMOND_ORE,Blocks.EMERALD_ORE,
+                Blocks.DEEPSLATE_COAL_ORE,Blocks.DEEPSLATE_IRON_ORE,Blocks.DEEPSLATE_COPPER_ORE,
+                Blocks.DEEPSLATE_GOLD_ORE,Blocks.DEEPSLATE_REDSTONE_ORE,Blocks.DEEPSLATE_LAPIS_ORE,
+                Blocks.DEEPSLATE_DIAMOND_ORE,Blocks.DEEPSLATE_EMERALD_ORE,Blocks.NETHER_GOLD_ORE,
+                Blocks.NETHER_QUARTZ_ORE,Blocks.ANCIENT_DEBRIS};
+        private static final Block[] LOGS = {Blocks.OAK_LOG,Blocks.BIRCH_LOG,Blocks.SPRUCE_LOG,
+                Blocks.JUNGLE_LOG,Blocks.ACACIA_LOG,Blocks.DARK_OAK_LOG,Blocks.MANGROVE_LOG,Blocks.CHERRY_LOG};
+        private static final String[] JOBS = {"none","farmer","miner","lumber","hunter","merchant","banker"};
+        private static final String[] JOB_NAMES = {"Нет","Фермер","Шахтёр","Лесоруб","Охотник","Торговец","Банкир"};
+        private static final String[] JOB_DESC = {
+                "Базовый уровень","Урожай платит ×2","Руда платит ×3","Деревья платят ×4",
+                "Мобы платят ×3","Рыночные комиссии −20%","Процент по вкладу ×2"};
 
-        private static MinecraftServer server;
-        private static Save save = new Save();
-        private static Path file;
-        private static long ticks = 0, jobBuffer = 0, jobSinceMsg = 0;
-        private static boolean saveDirty = false, priceDirty = true;
+        public static Save save = new Save();
+        public static boolean dirty = true, saveDirty = true, priceDirty = true, wantFull = false;
+        public static Snap snap = new Snap();
+        public static int rev = 0;
+        public static MinecraftServer server = null;
 
-        // --- кэши (главная оптимизация) ---
-        private static final Set<Block> ORES = new HashSet<>();
-        private static final Set<Block> LOGS = new HashSet<>();
-        private static final Map<String, Double> PRICE = new HashMap<>();
-        private static final Map<String, Item> ITEMS = new HashMap<>();
+        public static Acc acc(UUID u) { return acc(u.toString()); }
+        public static Acc acc(String u) {
+            Acc a = save.accounts.get(u);
+            if (a == null) {
+                a = new Acc(); a.wallet = cfg.startWallet; a.lastDaily = -1; a.init = true;
+                save.accounts.put(u, a); saveDirty = true;
+            }
+            return a;
+        }
 
-        public static final String[] JOBS = {"miner", "lumber", "farmer", "hunter", "trader"};
-        private static final String[] JOB_NAMES = {"Шахтёр", "Лесоруб", "Фермер", "Охотник", "Торговец"};
-        private static final String[] JOB_DESC = {"рудa ×2-4.9", "брёвна ×2-4.9", "урожай и еда", "мобы ×2-4.9", "продажи +налог ниже"};
+        public static ServerPlayerEntity host() {
+            if (server == null) return null;
+            for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) return p;
+            return null;
+        }
+        public static int slots(Acc a) {
+            int s = 1 + a.level / 2; if (s > cfg.maxBusinesses) s = cfg.maxBusinesses;
+            if (a.rep >= 20) s++; if (a.rep >= 50) s++;
+            return s;
+        }
+        public static int xpNeed(int lvl) { return 100 + lvl * lvl * 30; }
+        public static int jobLvl(Acc a, String j) { return a.jobLvl.getOrDefault(j, 1); }
+        private static long clamp(double v, long lo, long hi) { return (long) Math.max(lo, Math.min(hi, v)); }
+        private static double clamp(double v, double lo, double hi) { return Math.max(lo, Math.min(hi, v)); }
+        public static long fmt(long v) { return v; }
+        public static String fmt(double v) { return String.format("%.1f", v); }
+        public static void msg(ServerPlayerEntity p, String m) { p.sendMessage(Text.literal("§6[Econ] §f" + m), false); }
+
+        private static Item item(String id) {
+            Identifier i = Identifier.tryParse(id);
+            if (i == null) return null;
+            return Registries.ITEM.get(i);
+        }
+        private static double price(String id) {
+            Double b = cfg.prices.get(id); if (b == null) return 0;
+            double sup = save.supply.getOrDefault(id, 400.0);
+            double adj = cfg.elasticity / (sup + cfg.elasticity);
+            if (save.hot.contains(id)) adj *= cfg.hotMultiplier;
+            return b * save.inflation * adj * eventMult();
+        }
+        private static double buyPrice(String id) { return price(id) * cfg.buyMarkup; }
+        private static double eventMult() {
+            if (save.event.equals("BOOM")) return 1.25;
+            if (save.event.equals("CRISIS")) return 0.7;
+            return 1.0;
+        }
+
+        private static void gain(Acc a, long xp) {
+            a.xp += xp;
+            while (a.xp >= xpNeed(a.level)) { a.xp -= xpNeed(a.level); a.level++; dirty = true; }
+        }
 
         public static void start(MinecraftServer s) {
             server = s;
-            file = FabricLoader.getInstance().getGameDir().resolve("econgrowth")
-                    .resolve("world_" + s.getOverworld().getSeed() + ".json");
-            try { if (Files.exists(file)) save = GSON.fromJson(Files.readString(file), Save.class); }
-            catch (Exception e) { LOG.error("load", e); }
-            if (save == null) save = new Save();
-            buildCaches(); priceDirty = true; dirty = true;
-        }
-        private static void buildCaches() {
-            ORES.clear(); LOGS.clear(); ITEMS.clear();
-            for (String id : cfg.ores) {
-                Identifier ir = Identifier.tryParse(id);
-                if (ir != null) Registries.BLOCK.getOrEmpty(ir).ifPresent(ORES::add);
-            }
-            for (Block b : Registries.BLOCK) {
-                String p = Registries.BLOCK.getId(b).getPath();
-                if (p.endsWith("_log") || p.endsWith("_wood") || p.endsWith("_stem") || p.endsWith("_hyphae")) LOGS.add(b);
+            try {
+                Path p = s.getRunDirectory().resolve("world/econgrowth.dat");
+                if (Files.exists(p)) { save = GSON.fromJson(Files.readString(p), Save.class); }
+            } catch (Exception e) { LOG.error("load", e); }
+            if (save.accounts.isEmpty() && !s.getPlayerManager().getPlayerList().isEmpty()) {
+                acc(s.getPlayerManager().getPlayerList().get(0).getUuid());
             }
         }
         public static void stop(MinecraftServer s) { persist(); server = null; }
-        private static void persist() {
-            if (file == null || !saveDirty) return;
-            try {
-                Files.createDirectories(file.getParent());
-                Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-                Files.writeString(tmp, GSON.toJson(save));
-                try { Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
-                catch (Exception e) { Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING); }
-                saveDirty = false;
-            } catch (Exception e) { LOG.error("save", e); }
-        }
-        private static ServerPlayerEntity host() {
-            if (server == null || server.getPlayerManager().getPlayerList().isEmpty()) return null;
-            return server.getPlayerManager().getPlayerList().get(0);
-        }
         public static void tick(MinecraftServer s) {
-            server = s; ticks++;
-            long day = s.getOverworld().getTimeOfDay() / 24000L;
-            if (day != save.day) { save.day = day; newDay(); }
-            if (ticks % 20 == 0 && jobBuffer > 0) {           // буфер зарплаты — раз в секунду
-                ServerPlayerEntity p = host();
-                if (p != null) { earn(p, jobBuffer, "job"); jobSinceMsg += jobBuffer; }
-                jobBuffer = 0;
-            }
-            if (ticks % 600 == 0) {
-                if (cfg.jobChat && jobSinceMsg > 0) {
-                    ServerPlayerEntity p = host();
-                    if (p != null) msg(p, "Заработано за смену: +" + fmt(jobSinceMsg) + " ₭");
-                }
-                jobSinceMsg = 0;
-            }
-            if (dirty && ticks % 10 == 0) { publish(); dirty = false; }
-            if (ticks % 6000 == 0) persist();
+            long now = s.getOverworld().getTimeOfDay();
+            long day = now / 24000L;
+            if (day > save.day) { save.day = day; newDay(); }
+            if (dirty) { publish(); dirty = false; }
         }
         public static void join(ServerPlayerEntity p) {
             Acc a = acc(p.getUuid());
-            if (!a.init) {
-                a.init = true; a.wallet += cfg.startWallet; a.job = "miner";
-                give(p, new ItemStack(Content.CARD));
-                msg(p, "Стартовый капитал " + fmt(cfg.startWallet) + " ₭. Клавиша G — интерфейс, вкладка «Работа».");
-                saveDirty = true;
-            }
-            dirty = true;
+            if (!a.init) { a.init = true; msg(p, "Добро пожаловать! Начальный баланс: " + cfg.startWallet + " ₭"); }
+            dirty = true; wantFull = true;
+        }
+        public static void persist() {
+            if (!saveDirty || server == null) return;
+            try {
+                Path p = server.getRunDirectory().resolve("world/econgrowth.dat");
+                Files.writeString(p, GSON.toJson(save)); saveDirty = false;
+            } catch (Exception e) { LOG.error("save", e); }
         }
 
-        public static Acc acc(UUID id) { return save.accounts.computeIfAbsent(id.toString(), k -> new Acc()); }
-        public static String fmt(long v) { return String.format("%,d", v).replace(',', ' '); }
-        public static void msg(PlayerEntity p, String s) { p.sendMessage(Text.literal("§6[Экономика] §r" + s), false); }
-        private static double clamp(double v, double a, double b) { return Math.max(a, Math.min(b, v)); }
-        private static Item item(String id) {
-            Item i = ITEMS.get(id);
-            if (i == null) {
-                Identifier ir = Identifier.tryParse(id);
-                i = ir == null ? null : Registries.ITEM.getOrEmpty(ir).orElse(null);
-                if (i != null) ITEMS.put(id, i);
-            }
-            return i;
-        }
-
-        public static boolean spend(ServerPlayerEntity p, long amount, String why) {
-            if (amount < 0) return false;
+        private static boolean spend(ServerPlayerEntity p, long amount, String why) {
             Acc a = acc(p.getUuid());
-            if (a.wallet < amount) { msg(p, "Не хватает: нужно " + fmt(amount) + " ₭"); return false; }
-            a.wallet -= amount; a.spent += amount; dirty = true; saveDirty = true; return true;
+            if (a.wallet + a.bank < amount) { msg(p, "Недостаточно средств (" + fmt(amount) + " ₭)"); return false; }
+            if (a.wallet >= amount) a.wallet -= amount; else { amount -= a.wallet; a.wallet = 0; a.bank -= amount; }
+            a.spent += amount; a.lastDaily = save.day; saveDirty = true; return true;
         }
-        public static void earn(ServerPlayerEntity p, long amount, String why) {
+        private static void earn(ServerPlayerEntity p, long amount, String why) {
             if (amount <= 0) return;
             Acc a = acc(p.getUuid()); a.wallet += amount; a.earned += amount;
-            addXp(a, (int) Math.max(1, amount / 40)); dirty = true; saveDirty = true;
+            gain(a, (int) Math.max(1, amount / 20)); saveDirty = true;
         }
-        public static int xpNeed(int lvl) { return (int) (100 * Math.pow(lvl, 1.35)); }
-        private static void addXp(Acc a, int xp) { a.xp += xp; while (a.xp >= xpNeed(a.level)) { a.xp -= xpNeed(a.level); a.level++; } }
-        public static int slots(Acc a) { return Math.min(cfg.maxBusinesses, 1 + a.level / 2); }
 
-        // ---------- профессии ----------
-        public static int jobLvl(Acc a, String job) { Integer v = a.jobLvl.get(job); return v == null ? 1 : v; }
-        private static void jobXp(Acc a, String job, int xp) {
-            int cur = a.jobXp.getOrDefault(job, 0) + xp, lvl = jobLvl(a, job);
-            while (lvl < 20 && cur >= 100 * lvl) { cur -= 100 * lvl; lvl++; }
-            a.jobXp.put(job, cur); a.jobLvl.put(job, lvl); saveDirty = true;
-        }
-        public static void setJob(ServerPlayerEntity p, String job) {
-            Acc a = acc(p.getUuid());
-            for (int i = 0; i < JOBS.length; i++) if (JOBS[i].equals(job)) {
-                a.job = job; dirty = true; saveDirty = true;
-                msg(p, "Профессия: " + JOB_NAMES[i] + " (ур. " + jobLvl(a, job) + ")"); return;
+        private static void gather(ServerPlayerEntity p, Acc a, String job, long base, int multIfActive) {
+            int m = a.job.equals(job) ? multIfActive : 1;
+            long gain = base * m * jobLvl(a, job);
+            if (gain <= 0) return;
+            earn(p, gain, job);
+            a.jobXp.merge(job, m, Integer::sum);
+            if (a.jobXp.get(job) >= 100 * jobLvl(a, job)) {
+                a.jobXp.put(job, 0); a.jobLvl.merge(job, 1, Integer::sum);
+                msg(p, JOB_NAMES[Arrays.asList(JOBS).indexOf(job)] + " → уровень " + jobLvl(a, job));
             }
-            a.job = "none"; dirty = true;
-        }
-        private static void gather(ServerPlayerEntity p, Acc a, String job, long base, int xp) {
-            long pay = base;
-            if (job.equals(a.job)) { pay = Math.round(base * (2.0 + 0.15 * (jobLvl(a, job) - 1))); jobXp(a, job, xp); }
-            jobBuffer += pay; saveDirty = true;
         }
 
-        // ---------- рынок ----------
-        public static double eventMult() { return save.event.equals("BOOM") ? 1.25 : save.event.equals("CRISIS") ? 0.7 : 1.0; }
-        private static void rebuildPrices() {
-            PRICE.clear();
-            for (Map.Entry<String, Double> e : cfg.prices.entrySet()) {
-                String id = e.getKey();
-                double sup = save.supply.getOrDefault(id, 0.0);
-                double mult = save.hot.contains(id) ? cfg.hotMultiplier : 1.0;
-                PRICE.put(id, Math.max(0.05, e.getValue() * clamp(Math.exp(-sup / cfg.elasticity), 0.2, 3.0)
-                        * save.inflation * eventMult() * mult));
-            }
-            priceDirty = false;
+        public static void sell(ServerPlayerEntity p, String id, int cnt) {
+            Item it = item(id); if (it == null) return;
+            PlayerInventory inv = p.getInventory();
+            int have = 0;
+            for (int i = 0; i < inv.size(); i++) { ItemStack s = inv.getStack(i); if (s.getItem() == it) have += s.getCount(); }
+            int n = Math.min(cnt, have); if (n <= 0) { msg(p, "Нет предмета."); return; }
+            inv.remove(it, n, inv);
+            long sum = Math.round(price(id) * n * (1 - cfg.salesTax));
+            earn(p, sum, "sell");
+            save.supply.merge(id, (double) n, Double::sum);
+            if (save.hot.contains(id)) gain(acc(p.getUuid()), n * 5);
+            dirty = true; saveDirty = true;
+            msg(p, "Продано " + n + "× за " + sum + " ₭");
         }
-        public static double price(String id) { if (priceDirty) rebuildPrices(); Double d = PRICE.get(id); return d == null ? 0 : d; }
-        public static double buyPrice(String id) { return price(id) * cfg.buyMarkup; }
-
-        private static int take(ServerPlayerEntity p, Item it, int max) {
-            PlayerInventory inv = p.getInventory(); int left = max;
-            for (int i = 0; i < inv.size() && left > 0; i++) {
-                ItemStack st = inv.getStack(i);
-                if (st.isOf(it)) { int n = Math.min(left, st.getCount()); st.decrement(n); left -= n; }
-            }
-            inv.markDirty(); return max - left;
-        }
-        private static void give(ServerPlayerEntity p, ItemStack st) { if (!p.getInventory().insertStack(st)) p.dropItem(st, false); }
-
-        public static void sell(ServerPlayerEntity p, String id, int count) {
-            Item it = item(id);
-            if (it == null || !cfg.prices.containsKey(id)) { msg(p, "Такой товар не торгуется."); return; }
-            int n = take(p, it, Math.min(count, 2304));
-            if (n == 0) { msg(p, "Нет товара в инвентаре."); return; }
-            Acc a = acc(p.getUuid());
-            double tax = cfg.salesTax;
-            double bonus = 1.0;
-            if ("trader".equals(a.job)) { int l = jobLvl(a, "trader"); tax *= (1 - 0.04 * (l - 1)); bonus += 0.02 * (l - 1); jobXp(a, "trader", n); }
-            if ("farmer".equals(a.job) && cfg.food.contains(id)) { bonus += 0.15; jobXp(a, "farmer", n); }
-            long gross = Math.round(price(id) * n * bonus), net = Math.round(gross * (1 - Math.max(0, tax)));
-            save.supply.merge(id, (double) n, Double::sum); priceDirty = true;
-            earn(p, net, "sell");
-            if (a.contract != null && a.contract.type.equals("DELIVER") && a.contract.target.equals(id))
-                a.contract.progress = Math.min(a.contract.need, a.contract.progress + n);
-            msg(p, "Продано " + n + " шт → " + fmt(net) + " ₭" + (save.hot.contains(id) ? " §6(товар дня!)" : ""));
-        }
-        public static void buy(ServerPlayerEntity p, String id, int count) {
-            Item it = item(id); if (it == null || !cfg.prices.containsKey(id)) return;
-            int n = Math.min(count, 2304); long cost = Math.round(buyPrice(id) * n);
+        public static void buy(ServerPlayerEntity p, String id, int cnt) {
+            Item it = item(id); if (it == null) return;
+            long cost = Math.round(buyPrice(id) * cnt);
             if (!spend(p, cost, "buy")) return;
-            save.supply.merge(id, -(double) n / 2, Double::sum); priceDirty = true;
-            int left = n; while (left > 0) { int k = Math.min(left, it.getMaxCount()); give(p, new ItemStack(it, k)); left -= k; }
-            msg(p, "Куплено " + n + " шт за " + fmt(cost) + " ₭");
+            p.getInventory().insertStack(new ItemStack(it, cnt));
+            save.supply.merge(id, -(double) cnt, Double::sum);
+            dirty = true; saveDirty = true;
+            msg(p, "Куплено " + cnt + "× за " + cost + " ₭");
+        }
+        public static void deposit(ServerPlayerEntity p, long amt) {
+            Acc a = acc(p.getUuid());
+            if (!spend(p, amt, "deposit")) return;
+            a.bank += amt; saveDirty = true; dirty = true;
+            msg(p, "Внесено " + amt + " ₭ на счёт.");
+        }
+        public static void withdraw(ServerPlayerEntity p, long amt) {
+            Acc a = acc(p.getUuid());
+            if (a.bank < amt) { msg(p, "На счёте недостаточно."); return; }
+            a.bank -= amt; a.wallet += amt; saveDirty = true; dirty = true;
+            msg(p, "Снято " + amt + " ₭.");
         }
         public static void cashIn(ServerPlayerEntity p) {
-            long sum = take(p, Content.COIN, 4608) + 100L * take(p, Content.BANKNOTE, 4608) + 1000L * take(p, Content.CHEQUE, 4608);
-            if (sum == 0) { msg(p, "Наличных нет."); return; }
-            earn(p, sum, "cash"); msg(p, "Внесено " + fmt(sum) + " ₭");
+            long sum = 0;
+            for (int i = 0; i < p.getInventory().size(); i++) {
+                ItemStack s = p.getInventory().getStack(i);
+                if (s.getItem() == Content.COIN) { sum += s.getCount(); s.setCount(0); }
+                else if (s.getItem() == Content.BANKNOTE) { sum += 100L * s.getCount(); s.setCount(0); }
+                else if (s.getItem() == Content.CHEQUE) { sum += 1000L * s.getCount(); s.setCount(0); }
+            }
+            if (sum == 0) { msg(p, "В инвентаре нет наличных."); return; }
+            earn(p, sum, "cash_in");
+            msg(p, "Внесено " + sum + " ₭ наличными.");
         }
-        public static void cashOut(ServerPlayerEntity p, long amount) {
-            if (!spend(p, amount, "cashout")) return;
-            long left = amount; long[] den = {1000, 100, 1}; Item[] it = {Content.CHEQUE, Content.BANKNOTE, Content.COIN};
-            for (int i = 0; i < 3; i++) { long k = left / den[i]; left %= den[i];
-                while (k > 0) { int c = (int) Math.min(k, 64); give(p, new ItemStack(it[i], c)); k -= c; } }
-            msg(p, "Выдано наличными " + fmt(amount) + " ₭");
+        public static void cashOut(ServerPlayerEntity p, long amt) {
+            Acc a = acc(p.getUuid());
+            if (a.wallet < amt) { msg(p, "Недостаточно в кошельке."); return; }
+            long cheques = amt / 1000, banknotes = (amt % 1000) / 100, coins = amt % 100;
+            if (cheques > 0) p.getInventory().insertStack(new ItemStack(Content.CHEQUE, (int) cheques));
+            if (banknotes > 0) p.getInventory().insertStack(new ItemStack(Content.BANKNOTE, (int) banknotes));
+            if (coins > 0) p.getInventory().insertStack(new ItemStack(Content.COIN, (int) coins));
+            a.wallet -= amt; a.spent += amt; saveDirty = true; dirty = true;
+            msg(p, "Обналичено " + amt + " ₭.");
         }
-        public static void deposit(ServerPlayerEntity p, long a) {
-            if (!spend(p, a, "dep")) return; acc(p.getUuid()).bank += a; dirty = true; saveDirty = true; msg(p, "В банк: " + fmt(a) + " ₭");
+
+        public static void setJob(ServerPlayerEntity p, String j) {
+            if (!Arrays.asList(JOBS).contains(j)) { msg(p, "Нет такой профессии."); return; }
+            Acc a = acc(p.getUuid()); a.job = j; saveDirty = true; dirty = true;
+            msg(p, "Профессия: " + JOB_NAMES[Arrays.asList(JOBS).indexOf(j)]);
         }
-        public static void withdraw(ServerPlayerEntity p, long a) {
-            Acc ac = acc(p.getUuid()); if (ac.bank < a) { msg(p, "На счёте меньше."); return; }
-            ac.bank -= a; ac.wallet += a; dirty = true; saveDirty = true; msg(p, "Снято " + fmt(a) + " ₭");
-        }
+
         public static void daily(ServerPlayerEntity p) {
             Acc a = acc(p.getUuid());
             if (a.lastDaily == save.day) { msg(p, "Бонус уже получен сегодня."); return; }
-            a.streak = (a.lastDaily == save.day - 1) ? a.streak + 1 : 1; a.lastDaily = save.day;
-            long r = cfg.dailyBase + 25L * a.level + 10L * Math.min(a.streak, 30);
+            long r = Math.round(cfg.dailyBase * (1 + a.level * 0.25) * (1 + a.streak * 0.05));
+            a.lastDaily = save.day; a.streak = Math.min(a.streak + 1, 30);
             earn(p, r, "daily"); a.rep++; msg(p, "Бонус " + fmt(r) + " ₭, серия дней: " + a.streak);
         }
 
@@ -964,7 +961,6 @@ public class EconMod implements ModInitializer {
             s.contract = contractText(a.contract);
             s.contractReady = a.contract != null && a.contract.progress >= a.contract.need;
             s.job = a.job; s.fundNav = save.fundNav;
-            s.fundUnits(a.fundUnits);
             s.fundValue = Math.round(a.fundUnits * save.fundNav); s.fundInvested = a.fundInvested;
             s.walletText = fmt(a.wallet); s.bankText = fmt(a.bank);
             for (int i = 0; i < JOBS.length; i++) if (JOBS[i].equals(a.job)) s.jobName = JOB_NAMES[i];
@@ -1213,16 +1209,6 @@ public class EconMod implements ModInitializer {
     }
 }
 '''
-
-# маленькая правка: в Snap нет метода fundUnits — убираем вызов и добавляем метод выбора товара в Cfg
-JAVA = JAVA.replace("            s.fundUnits(a.fundUnits);\n", "")
-JAVA = JAVA.replace("        public static void load() {",
-"""        public String deliverPick(Random r) {
-            List<String> pool = new ArrayList<>();
-            for (String k : prices.keySet()) if (food.contains(k) || k.endsWith("_ingot") || k.endsWith("_log") || k.equals("minecraft:string") || k.equals("minecraft:leather")) pool.add(k);
-            return pool.isEmpty() ? "minecraft:wheat" : pool.get(r.nextInt(pool.size()));
-        }
-        public static void load() {""")
 
 if __name__ == '__main__':
     print('Проект:', ROOT)
