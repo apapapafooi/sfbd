@@ -414,6 +414,7 @@ public class EconMod implements ModInitializer {
         public Map<String, Trader> traders = new LinkedHashMap<>();
         public List<NpcOrder> npcOrders = new ArrayList<>();
         public String marketNews = "Торговцы готовят новые предложения";
+        public long caravanUntil = -1;
     }
     public static class NpcOrder {
         public String id, traderId, itemId, claimedBy = "";
@@ -672,6 +673,7 @@ public class EconMod implements ModInitializer {
             if (save.supply == null) save.supply = new HashMap<>();
             if (save.npcOrders == null) save.npcOrders = new ArrayList<>();
             initTraders();
+            updateCaravan(false);
             refreshNpcOrders();
             spawnTraders(s);
             if (save.accounts.isEmpty() && !s.getPlayerManager().getPlayerList().isEmpty()) {
@@ -691,7 +693,7 @@ public class EconMod implements ModInitializer {
         private static void spawnTraders(MinecraftServer server) {
             ServerWorld world = server.getOverworld();
             BlockPos center = world.getSpawnPos();
-            int[][] offsets = {{5,0},{-5,0},{0,5},{0,-5}};
+            int[][] offsets = {{5,0},{-5,0},{0,5},{0,-5},{8,8}};
             int index = 0;
             for (Trader trader : save.traders.values()) {
                 if (trader.entity != null && !trader.entity.isEmpty()) { index++; continue; }
@@ -764,6 +766,9 @@ public class EconMod implements ModInitializer {
                 case "miner" -> ore ? 1.30 : 0.70;
                 case "forester" -> wood ? 1.32 : 0.68;
                 case "hunter" -> hunt ? 1.30 : 0.70;
+                case "caravan" -> (path.contains("diamond") || path.contains("emerald") || path.contains("ancient_debris")
+                        || path.contains("netherite") || path.contains("amethyst") || path.contains("echo_shard")
+                        || path.contains("heart_of_the_sea")) ? 1.55 : 0.62;
                 default -> 1.0;
             };
         }
@@ -1121,8 +1126,37 @@ public class EconMod implements ModInitializer {
             return ActionResult.SUCCESS;
         }
 
+        private static void updateCaravan(boolean announce) {
+            Trader caravan = save.traders.get("caravan");
+            if (caravan != null && save.caravanUntil < save.day) {
+                if (caravan.entity != null && !caravan.entity.isEmpty() && server != null) {
+                    try {
+                        Entity npc = server.getOverworld().getEntity(UUID.fromString(caravan.entity));
+                        if (npc != null) npc.discard();
+                    } catch (Exception ignored) {}
+                }
+                save.traders.remove("caravan");
+                save.npcOrders.removeIf(o -> "caravan".equals(o.traderId));
+                save.marketNews = "Караван покинул поселение";
+                caravan = null; saveDirty = true;
+            }
+            if (caravan == null && server != null && new Random(save.day * 31337L + 17).nextInt(5) == 0) {
+                caravan = new Trader("caravan", "Караванщик Сай", "Караван • редкие ресурсы", 32000, 55);
+                save.traders.put("caravan", caravan);
+                save.caravanUntil = save.day + 2;
+                save.marketNews = "Караван прибыл! Редкие ресурсы принимают по повышенной цене";
+                spawnTraders(server);
+                if (announce) {
+                    ServerPlayerEntity player = host();
+                    if (player != null) msg(player, "§6Караван прибыл к точке появления! Он пробудет " + (save.caravanUntil-save.day) + " игровых дней.");
+                }
+                saveDirty = true;
+            }
+        }
+
         private static void newDay() {
             save.supply.replaceAll((k, v) -> v * 0.85);
+            updateCaravan(true);
             // Торговцы ежедневно восстанавливают часть капитала и спроса.
             for (Trader trader : save.traders.values()) {
                 trader.capital = Math.min(80000, trader.capital + 2500 + save.day * 10);
