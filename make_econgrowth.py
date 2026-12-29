@@ -180,7 +180,9 @@ def resources():
 
 def build_files():
     w('gradle.properties','''org.gradle.jvmargs=-Xmx2G
-org.gradle.parallel=true
+org.gradle.parallel=false
+org.gradle.caching=true
+org.gradle.configureondemand=true
 minecraft_version=1.21.1
 yarn_mappings=1.21.1+build.3
 loader_version=0.16.9
@@ -553,7 +555,7 @@ public class EconMod implements ModInitializer {
     // ======================= NPC =======================
     public static class Merchant extends PathAwareEntity {
         private String kind = "buyer";
-        public Merchant(EntityType<? extends MobEntity> type, World world) {
+        public Merchant(EntityType<? extends PathAwareEntity> type, World world) {
             super(type, world); setPersistent(); setCanPickUpLoot(false);
         }
         public void setKind(String k) { kind = k; }
