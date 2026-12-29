@@ -986,6 +986,11 @@ public class EconMod implements ModInitializer {
 
         private static void newDay() {
             save.supply.replaceAll((k, v) -> v * 0.85);
+            // Торговцы ежедневно восстанавливают часть капитала и спроса.
+            for (Trader trader : save.traders.values()) {
+                trader.capital = Math.min(80000, trader.capital + 2500 + save.day * 10);
+                trader.stock = Math.min(240, trader.stock + 45);
+            }
             long total = 0; for (Acc a : save.accounts.values()) total += a.wallet + a.bank;
             save.inflation = clamp(total / cfg.moneyBaseline, 0.6, 2.5);
 
@@ -1178,7 +1183,7 @@ public class EconMod implements ModInitializer {
         private final List<String> lines = new ArrayList<>();
 
         public Gui(String tab) { super(Text.literal("Экономика")); this.tab = tab; }
-        public void refresh() { if (amt != null) amtText = amt.getText(); clearAndInit(); }
+        public void refresh() { boolean keepSearch = search != null && search.isFocused(); if (amt != null) amtText = amt.getText(); if (keepSearch) searchText = search.getText(); clearAndInit(); if (keepSearch && search != null) setFocused(search); }
         @Override public void removed() { super.removed(); Econ.wantFull = false; Econ.dirty = true; }
         private long amount() { try { return Math.max(1, Math.min(Long.parseLong(amt.getText().trim()), 1000000000L)); } catch (Exception e) { return 1; } }
         private ButtonWidget btn(int x, int y, int w, String label, Runnable r) {
@@ -1186,7 +1191,7 @@ public class EconMod implements ModInitializer {
         }
         @Override protected void init() {
             lines.clear(); Econ.wantFull = true; Econ.dirty = true;
-            int cx = width / 2, tw = 66, sx = cx - TABS.length * tw / 2;
+            int cx = width / 2, tw = 60, sx = cx - TABS.length * tw / 2;
             for (int i = 0; i < TABS.length; i++) {
                 String t = TABS[i];
                 addDrawableChild(btn(sx + i * tw, 14, tw - 2, NAMES[i], () -> { tab = t; page = 0; refresh(); }));
@@ -1196,7 +1201,7 @@ public class EconMod implements ModInitializer {
             if (tab.equals("market")) {
                 search = new TextFieldWidget(textRenderer, cx - 190, 43, 220, 16, Text.literal("Поиск товара"));
                 search.setMaxLength(40); search.setText(searchText);
-                search.setChangedListener(v -> { searchText=v; page=0; }); addDrawableChild(search);
+                search.setChangedListener(v -> { searchText=v; page=0; refresh(); }); addDrawableChild(search);
             }
             addDrawableChild(btn(cx + 120, height - 41, 70, "Закрыть", this::close));
 
