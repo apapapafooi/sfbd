@@ -550,7 +550,7 @@ public class EconMod implements ModInitializer {
     // ======================= NPC =======================
     public static class Merchant extends PathAwareEntity {
         private String kind = "buyer";
-        public Merchant(EntityType<? extends MobEntity> type, World world) {
+        public Merchant(EntityType<? extends PathAwareEntity> type, World world) {
             super(type, world); setPersistent(); setCanPickUpLoot(false);
         }
         public void setKind(String k) { kind = k; }
