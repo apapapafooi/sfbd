@@ -976,17 +976,29 @@ public class EconMod implements ModInitializer {
             long sum = Math.round(price(id) * n * (1 - cfg.salesTax));
             earn(p, sum, "sell");
             save.supply.merge(id, (double) n, Double::sum);
-            save.dailyMarketFlow.merge(id, (long) n, Long::sum);
+            save.dailyMarketFlow.merge(id, -(long) n, Long::sum);
             if (save.hot.contains(id)) gain(acc(p.getUuid()), n * 5);
             dirty = true; saveDirty = true;
             msg(p, "Продано " + n + "× за " + sum + " ₭");
         }
         public static void buy(ServerPlayerEntity p, String id, int cnt) {
             Item it = item(id); if (it == null) return;
+            if (cnt <= 0 || cnt > 64) { msg(p, "Некорректное количество."); return; }
+            ItemStack purchase = new ItemStack(it, cnt);
+            PlayerInventory inventory = p.getInventory();
+            int remaining = cnt;
+            for (int slot = 0; slot < inventory.size(); slot++) {
+                ItemStack stack = inventory.getStack(slot);
+                if (stack.isEmpty() || (stack.isOf(it) && stack.getCount() < stack.getMaxCount()))
+                    remaining -= stack.isEmpty() ? Math.min(remaining, purchase.getMaxCount())
+                            : Math.min(remaining, stack.getMaxCount() - stack.getCount());
+                if (remaining <= 0) break;
+            }
+            if (remaining > 0) { msg(p, "Недостаточно места в инвентаре."); return; }
             long cost = Math.round(buyPrice(id) * cnt);
             if (!spend(p, cost, "buy")) return;
-            p.getInventory().insertStack(new ItemStack(it, cnt));
             save.supply.merge(id, -(double) cnt, Double::sum);
+            save.dailyMarketFlow.merge(id, (long) cnt, Long::sum);
             dirty = true; saveDirty = true;
             msg(p, "Куплено " + cnt + "× за " + cost + " ₭");
         }
