@@ -289,6 +289,7 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.SpawnGroup;
 import net.minecraft.entity.ai.goal.LookAroundGoal;
 import net.minecraft.entity.ai.goal.LookAtEntityGoal;
+import net.minecraft.entity.ai.goal.WanderAroundFarGoal;
 import net.minecraft.entity.ai.goal.SwimGoal;
 import net.minecraft.entity.attribute.DefaultAttributeContainer;
 import net.minecraft.entity.attribute.EntityAttributes;
@@ -558,8 +559,9 @@ public class EconMod implements ModInitializer {
                     .add(EntityAttributes.GENERIC_FOLLOW_RANGE, 16.0);
         }
         @Override protected void initGoals() {
-            goalSelector.add(1, new SwimGoal(this));
-            goalSelector.add(2, new LookAtEntityGoal(this, PlayerEntity.class, 6.0f));
+            goalSelector.add(0, new SwimGoal(this));
+            goalSelector.add(1, new LookAtEntityGoal(this, PlayerEntity.class, 10.0f));
+            goalSelector.add(2, new WanderAroundFarGoal(this, 0.85));
             goalSelector.add(3, new LookAroundGoal(this));
         }
         @Override public ActionResult interactMob(PlayerEntity player, Hand hand) {
@@ -971,7 +973,8 @@ public class EconMod implements ModInitializer {
             Item it = item(id); if (it == null) return;
             long cost = Math.round(buyPrice(id) * cnt);
             if (!spend(p, cost, "buy")) return;
-            p.getInventory().insertStack(new ItemStack(it, cnt));
+            ItemStack purchased = new ItemStack(it, cnt);
+            if (!p.getInventory().insertStack(purchased) && !purchased.isEmpty()) p.dropItem(purchased, false);
             save.supply.merge(id, -(double) cnt, Double::sum);
             dirty = true; saveDirty = true;
             msg(p, "Куплено " + cnt + "× за " + cost + " ₭");
@@ -1494,21 +1497,25 @@ public class EconMod implements ModInitializer {
         }
         @Override protected void init() {
             lines.clear(); Econ.wantFull = true; Econ.dirty = true;
-            int cx = width / 2, tw = 60, sx = cx - TABS.length * tw / 2;
+            int cx = width / 2;
+            int available = Math.max(7 * 54, width - 32);
+            int tw = Math.min(116, available / TABS.length);
+            int sx = cx - (tw * TABS.length) / 2;
             for (int i = 0; i < TABS.length; i++) {
                 String t = TABS[i];
-                addDrawableChild(btn(sx + i * tw, 14, tw - 2, NAMES[i], () -> { tab = t; page = 0; refresh(); }));
+                String label = new String[] {"Домой", "Рынок", "Купцы", "Бизнес", "Заказы", "Банк", "Профессии"}[i];
+                addDrawableChild(btn(sx + i * tw, 42, tw - 4, label, () -> { tab = t; page = 0; refresh(); }));
             }
             amt = new TextFieldWidget(textRenderer, cx - 190, height - 40, 70, 16, Text.literal("кол-во"));
             amt.setText(amtText); amt.setMaxLength(12); addDrawableChild(amt);
             if (tab.equals("market")) {
-                search = new TextFieldWidget(textRenderer, cx - 190, 43, 220, 16, Text.literal("Поиск товара"));
+                search = new TextFieldWidget(textRenderer, cx - 190, 88, 220, 18, Text.literal("Поиск товара"));
                 search.setMaxLength(40); search.setText(searchText);
                 search.setChangedListener(v -> { searchText=v; page=0; refresh(); }); addDrawableChild(search);
             }
             addDrawableChild(btn(cx + 120, height - 41, 70, "Закрыть", this::close));
 
-            Snap s = Econ.snap; int y = 74, rh = 22, lx = cx - 190;
+            Snap s = Econ.snap; int y = 120, rh = 22, lx = cx - 190;
             if (tab.equals("market")) {
                 List<Row> filtered = new ArrayList<>();
                 for (Row row : s.rows) if (row.name.toLowerCase(Locale.ROOT).contains(searchText.toLowerCase(Locale.ROOT)) || row.id.toLowerCase(Locale.ROOT).contains(searchText.toLowerCase(Locale.ROOT))) filtered.add(row);
@@ -1529,7 +1536,7 @@ public class EconMod implements ModInitializer {
                 lines.add("§cНовости с площади: §f" + s.marketNews);
                 int i=0;
                 for (TraderRow t : s.traders) {
-                    int ry=y+12+i*38;
+                    int ry=y+12+i*44;
                     lines.add((t.selected ? "§6▶ " : "§e") + t.name + " §7— "+t.specialty);
                     lines.add("§7Капитал §a"+Econ.fmt(t.capital)+" ₭ §7• спрос §f"+t.stock+" ед. §7• доверие §b"+t.reputation+"/20"
                             + (t.id.equals("caravan") ? " §6• уезжает через "+t.daysLeft+" дн." : ""));
@@ -1620,7 +1627,7 @@ public class EconMod implements ModInitializer {
                 lines.add("§eЗаказ: §f" + s.contract);
                 lines.add("§c★ Звезда прилавка (×2.5): §f" + (s.hot.isEmpty() ? "пока нет" : String.join(", ", s.hot)));
                 lines.add("§7Заработано всего " + Econ.fmt(s.earned) + " ₭   потрачено " + Econ.fmt(s.spent) + " ₭");
-                addDrawableChild(btn(lx, y + 132, 160, s.canDaily ? "Ежедневный бонус" : "Бонус получен", () -> Client.act("daily", "", 1)));
+                addDrawableChild(btn(lx, height - 66, 160, s.canDaily ? "Ежедневный бонус" : "Бонус получен", () -> Client.act("daily", "", 1)));
             }
         }
         // Поддержка legacy-цветов (§a, §6 и т. д.) в обычных строках.
@@ -1678,7 +1685,7 @@ public class EconMod implements ModInitializer {
             int cx = width / 2;
             int panelW = Math.min(440, width - 24);
             int left = cx - panelW / 2;
-            int top = 38;
+            int top = 68;
             int bottom = height - 48;
 
             // Сначала фон панели, затем элементы управления, а текст — последним слоем.
@@ -1694,7 +1701,7 @@ public class EconMod implements ModInitializer {
             String subtitle = tab.equals("contracts") ? "Почта торговцев • свежие поручения" : tab.equals("traders") ? "Знакомься с купцами, ищи выгодные сделки" : tab.equals("market") ? "Что сегодня в цене? Загляни на прилавки!" : "Горячий чай, тёплые сделки и немного снега";
             ctx.drawCenteredTextWithShadow(textRenderer, Text.literal(subtitle).formatted(Formatting.WHITE), cx, 22, 0xFFFFFF);
 
-            int y = 74;
+            int y = 120;
             for (int i = 0; i < lines.size(); i++) {
                 String line = lines.get(i);
                 int rowY = y + i * 22;
