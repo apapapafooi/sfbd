@@ -560,6 +560,7 @@ public class EconMod implements ModInitializer {
             String tab = "market";
             if (kind.startsWith("trader:")) {
                 Econ.acc(player.getUuid()).selectedTrader = kind.substring("trader:".length());
+                Econ.saveDirty = true;
                 tab = "traders";
             } else if (kind.equals("banker")) tab = "bank";
             if (player instanceof ServerPlayerEntity sp && ServerPlayNetworking.canSend(sp, OpenGuiPayload.ID))
