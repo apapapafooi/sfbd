@@ -1,0 +1,37 @@
+name: Build EconGrowth mod
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'make_econgrowth.py'
+      - '.github/workflows/build-mod.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Generate project and build mod
+        run: python make_econgrowth.py
+      - name: Upload mod JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: econgrowth-1.1.0
+          path: econgrowth/build/libs/econgrowth-1.1.0.jar
+          if-no-files-found: error
+          retention-days: 14
