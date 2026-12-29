@@ -882,7 +882,7 @@ public class EconMod implements ModInitializer {
             if (payout <= 0) { msg(p, "У торговца закончились деньги. Заказ приостановлен."); return; }
             inv.remove(stack -> stack.isOf(wanted), n, inv);
             order.delivered += n; order.paid += payout; trader.capital -= payout;
-            trader.stock = Math.min(300, trader.stock + n);
+            trader.stock = Math.max(0, trader.stock - n);
             save.supply.merge(order.itemId, (double)n, Double::sum);
             earn(p, payout, "npc_order");
             if (order.delivered >= order.amount) {
