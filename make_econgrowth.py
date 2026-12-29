@@ -204,12 +204,14 @@ group = project.maven_group
 base { archivesName = project.archives_base_name }
 repositories { mavenCentral() }
 dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     minecraft "com.mojang:minecraft:${minecraft_version}"
     mappings "net.fabricmc:yarn:${yarn_mappings}:v2"
     modImplementation "net.fabricmc:fabric-loader:${loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
 }
 tasks.withType(JavaCompile).configureEach { options.release = 21; options.encoding = 'UTF-8' }
+tasks.test { useJUnitPlatform() }
 java { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }
 ''')
 
@@ -233,7 +235,7 @@ def build():
       'distributionBase=GRADLE_USER_HOME\ndistributionPath=wrapper/dists\n'
       + r'distributionUrl=https\://services.gradle.org/distributions/gradle-8.10-bin.zip'
       + '\nnetworkTimeout=10000\nvalidateDistributionUrl=true\nzipStoreBase=GRADLE_USER_HOME\nzipStorePath=wrapper/dists\n')
-    cmd=[java,'-cp',str(jar),'org.gradle.wrapper.GradleWrapperMain','build','--no-daemon']
+    cmd=[java,'-cp',str(jar),'org.gradle.wrapper.GradleWrapperMain','test','build','--no-daemon']
     print('сборка:',' '.join(cmd))
     r=subprocess.run(cmd,cwd=str(ROOT))
     jar=ROOT/'build'/'libs'/'econgrowth-1.1.0.jar'
@@ -1711,9 +1713,127 @@ public class EconMod implements ModInitializer {
 }
 '''
 
+
+
+def domain_sources():
+    """Generate isolated, deterministic domain services for EconGrowth 2.0."""
+    base = 'src/main/java/com/econgrowth/common/'
+    w(base + 'economy/Money.java', r'''package com.econgrowth.common.economy;
+
+/** Currency is stored as integer minor units; floating point is presentation-only. */
+public record Money(long units) {
+    public Money {
+        if (units < 0) throw new IllegalArgumentException("Money cannot be negative");
+    }
+    public Money plus(Money other) {
+        return new Money(Math.addExact(units, other.units));
+    }
+    public Money minus(Money other) {
+        if (other.units > units) throw new IllegalArgumentException("Insufficient funds");
+        return new Money(units - other.units);
+    }
+}
+''')
+    w(base + 'market/MarketPriceEngine.java', r'''package com.econgrowth.common.market;
+
+/**
+ * Deterministic bounded price model. It has no Minecraft/client dependencies,
+ * so it can be unit-tested and later shared by the market UI and NPC simulation.
+ */
+public final class MarketPriceEngine {
+    private MarketPriceEngine() {}
+
+    public static long nextPrice(long basePrice, long previousPrice, long stock,
+                                 long targetStock, long netDemand, long marketDepth,
+                                 long minPrice, long maxPrice) {
+        if (basePrice <= 0 || previousPrice <= 0 || minPrice <= 0
+                || maxPrice < minPrice || marketDepth <= 0) {
+            throw new IllegalArgumentException("Invalid market price parameters");
+        }
+        if (targetStock < 0 || stock < 0) throw new IllegalArgumentException("Negative stock");
+        double scarcity = targetStock == 0 ? 0.0
+                : clamp(((double) targetStock - stock) / targetStock, -1.0, 1.0);
+        double flow = clamp((double) netDemand / marketDepth, -1.0, 1.0);
+        // Balanced mode: scarcity has a visible effect, while trade flow is gentler.
+        double pressure = clamp(scarcity * 0.28 + flow * 0.16, -0.40, 0.40);
+        double target = basePrice * Math.exp(pressure);
+        // Smooth the response and limit one update to +/- 8% to avoid price shocks.
+        double smoothed = previousPrice * 0.65 + target * 0.35;
+        double lower = previousPrice * 0.92;
+        double upper = previousPrice * 1.08;
+        long result = Math.round(clamp(smoothed, lower, upper));
+        return Math.max(minPrice, Math.min(maxPrice, result));
+    }
+
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
+    }
+}
+''')
+    w(base + 'economy/TransactionResult.java', r'''package com.econgrowth.common.economy;
+
+/** Pure validation result used before an atomic balance/inventory mutation. */
+public record TransactionResult(boolean accepted, String reason, Money balanceAfter) {
+    public static TransactionResult debit(Money balance, Money amount) {
+        if (amount == null || balance == null) return new TransactionResult(false, "invalid", balance);
+        if (amount.units() == 0) return new TransactionResult(false, "zero_amount", balance);
+        if (amount.units() > balance.units()) return new TransactionResult(false, "insufficient_funds", balance);
+        return new TransactionResult(true, "ok", new Money(balance.units() - amount.units()));
+    }
+}
+''')
+    w('src/test/java/com/econgrowth/common/market/MarketPriceEngineTest.java', r'''package com.econgrowth.common.market;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class MarketPriceEngineTest {
+    @Test void shortageRaisesPrice() {
+        long next = MarketPriceEngine.nextPrice(100, 100, 0, 100, 0, 500, 10, 1000);
+        assertTrue(next > 100);
+    }
+    @Test void surplusLowersPrice() {
+        long next = MarketPriceEngine.nextPrice(100, 100, 300, 100, 0, 500, 10, 1000);
+        assertTrue(next < 100);
+    }
+    @Test void dailyMovementIsBounded() {
+        long next = MarketPriceEngine.nextPrice(10000, 100, 0, 1000, 10000, 100, 1, 100000);
+        assertTrue(next <= 108);
+        assertTrue(next >= 92);
+    }
+    @Test void hardBoundsAreRespected() {
+        long next = MarketPriceEngine.nextPrice(10000, 100, 0, 1000, 10000, 100, 95, 105);
+        assertTrue(next >= 95 && next <= 105);
+    }
+    @Test void invalidParametersFailFast() {
+        assertThrows(IllegalArgumentException.class,
+                () -> MarketPriceEngine.nextPrice(0, 100, 0, 10, 0, 10, 1, 1000));
+    }
+}
+''')
+    w('src/test/java/com/econgrowth/common/economy/MoneyTest.java', r'''package com.econgrowth.common.economy;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class MoneyTest {
+    @Test void arithmeticIsExact() {
+        assertEquals(150, new Money(100).plus(new Money(50)).units());
+        assertEquals(50, new Money(100).minus(new Money(50)).units());
+    }
+    @Test void cannotOverdraw() {
+        assertThrows(IllegalArgumentException.class, () -> new Money(10).minus(new Money(11)));
+    }
+    @Test void overflowIsRejected() {
+        assertThrows(ArithmeticException.class, () -> new Money(Long.MAX_VALUE).plus(new Money(1)));
+    }
+}
+''')
+
+
 if __name__ == '__main__':
     print('Проект:', ROOT)
-    build_files(); resources(); textures()
+    build_files(); resources(); textures(); domain_sources()
     w('src/main/java/com/econgrowth/EconMod.java', JAVA)
     print('Файлы созданы, текстуры сгенерированы, код исправлен.')
     if NO_BUILD: print('Сборка пропущена. Зайди в папку: gradle build')
