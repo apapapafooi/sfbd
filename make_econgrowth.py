@@ -413,7 +413,7 @@ public class EconMod implements ModInitializer {
         public Map<String, Trader> traders = new LinkedHashMap<>();
     }
     public static class Trader {
-        public String id, name, specialty;
+        public String id, name, specialty, entity = "";
         public long capital = 12000;
         public int stock = 80;
         public Trader() {}
@@ -506,7 +506,7 @@ public class EconMod implements ModInitializer {
         }
         @Override public ActionResult interactMob(PlayerEntity player, Hand hand) {
             if (getWorld().isClient) return ActionResult.SUCCESS;
-            openRequest = kind.equals("banker") ? "bank" : "market";
+            openRequest = kind.equals("banker") ? "bank" : kind.startsWith("trader:") ? "traders" : "market";
             Econ.dirty = true; Econ.wantFull = true;
             return ActionResult.SUCCESS;
         }
@@ -652,6 +652,7 @@ public class EconMod implements ModInitializer {
                 if (Files.exists(p)) { save = GSON.fromJson(Files.readString(p), Save.class); }
             } catch (Exception e) { LOG.error("load", e); }
             initTraders();
+            spawnTraders(s);
             if (save.accounts.isEmpty() && !s.getPlayerManager().getPlayerList().isEmpty()) {
                 acc(s.getPlayerManager().getPlayerList().get(0).getUuid());
             }
@@ -664,6 +665,27 @@ public class EconMod implements ModInitializer {
                 save.traders.put("forester", new Trader("forester", "Эльза Сосновая", "Лесоруб • древесина и стройматериалы", 14000, 110));
                 save.traders.put("hunter", new Trader("hunter", "Ренард Следопыт", "Охотник • дроп и редкости", 22000, 75));
                 saveDirty = true;
+            }
+        }
+        private static void spawnTraders(MinecraftServer server) {
+            ServerWorld world = server.getOverworld();
+            BlockPos center = world.getSpawnPos();
+            int[][] offsets = {{5,0},{-5,0},{0,5},{0,-5}};
+            int index = 0;
+            for (Trader trader : save.traders.values()) {
+                if (trader.entity != null && !trader.entity.isEmpty()) { index++; continue; }
+                int x = center.getX() + offsets[index % offsets.length][0];
+                int z = center.getZ() + offsets[index % offsets.length][1];
+                int y = world.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, x, z);
+                Merchant npc = Content.MERCHANT.create(world);
+                if (npc != null) {
+                    npc.refreshPositionAndAngles(x + 0.5, y + 1, z + 0.5, 180f, 0f);
+                    npc.setKind("trader:" + trader.id);
+                    npc.setCustomName(Text.literal("§6" + trader.name + " §7• торговец"));
+                    npc.setCustomNameVisible(true); npc.setPersistent(); npc.setInvulnerable(true);
+                    if (world.spawnEntity(npc)) { trader.entity = npc.getUuidAsString(); saveDirty = true; }
+                }
+                index++;
             }
         }
         public static void stop(MinecraftServer s) { persist(); server = null; }
