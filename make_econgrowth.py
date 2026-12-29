@@ -729,7 +729,7 @@ public class EconMod implements ModInitializer {
         public static void start(MinecraftServer s) {
             server = s;
             try {
-                s.getSavePath(WorldSavePath.ROOT).resolve("econgrowth.dat");
+                Path p = s.getSavePath(WorldSavePath.ROOT).resolve("econgrowth.dat");
                 if (Files.exists(p)) { save = GSON.fromJson(Files.readString(p), Save.class); }
             } catch (Exception e) { LOG.error("load", e); }
             if (save.accounts == null) save.accounts = new HashMap<>();
