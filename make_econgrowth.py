@@ -1508,7 +1508,7 @@ public class EconMod implements ModInitializer {
             }
             addDrawableChild(btn(cx + 120, height - 41, 70, "Закрыть", this::close));
 
-            Snap s = Econ.snap; int y = 62, rh = 22, lx = cx - 190;
+            Snap s = Econ.snap; int y = 74, rh = 22, lx = cx - 190;
             if (tab.equals("market")) {
                 List<Row> filtered = new ArrayList<>();
                 for (Row row : s.rows) if (row.name.toLowerCase(Locale.ROOT).contains(searchText.toLowerCase(Locale.ROOT)) || row.id.toLowerCase(Locale.ROOT).contains(searchText.toLowerCase(Locale.ROOT))) filtered.add(row);
