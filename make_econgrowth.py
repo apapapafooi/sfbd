@@ -412,6 +412,13 @@ public class EconMod implements ModInitializer {
         public Map<String, Biz> businesses = new LinkedHashMap<>();
         public Map<String, Double> supply = new HashMap<>();
         public Map<String, Trader> traders = new LinkedHashMap<>();
+        public List<NpcOrder> npcOrders = new ArrayList<>();
+        public String marketNews = "Торговцы готовят новые предложения";
+    }
+    public static class NpcOrder {
+        public String id, traderId, itemId, claimedBy = "";
+        public int amount, delivered;
+        public long reward, paid, expiresDay;
     }
     public static class Trader {
         public String id, name, specialty, entity = "";
@@ -430,6 +437,7 @@ public class EconMod implements ModInitializer {
         public Map<String, Integer> jobXp = new HashMap<>();
         public Map<String, Integer> jobLvl = new HashMap<>();
         public Map<String, Integer> traderRep = new HashMap<>();
+        public String activeNpcOrder = "";
         public Set<String> milestones = new HashSet<>();
     }
     public static class Biz {
@@ -444,18 +452,21 @@ public class EconMod implements ModInitializer {
         public long wallet, bank, income, day, earned, spent, fundValue, fundInvested;
         public int level, xp, xpNeed, rep, slots, bizCount;
         public double fundNav;
-        public String event = "NONE", contract = "нет", job = "none", jobName = "—";
+        public String event = "NONE", contract = "нет", job = "none", jobName = "—", marketNews = "";
+        public String activeNpcOrder = "";
         public String walletText = "0", bankText = "0", incomeText = "0", hudSub = "Ур. 1";
         public boolean canDaily, contractReady;
         public List<String> hot = new ArrayList<>();
         public List<Row> rows = new ArrayList<>();
         public List<TraderRow> traders = new ArrayList<>();
+        public List<OrderRow> orders = new ArrayList<>();
         public List<BizRow> biz = new ArrayList<>();
         public List<TypeRow> types = new ArrayList<>();
         public List<JobRow> jobs = new ArrayList<>();
     }
     public static class Row { public String id, name; public double sell, buy; public boolean hot; }
     public static class TraderRow { public String id, name, specialty; public long capital; public int stock, reputation; public boolean selected; }
+    public static class OrderRow { public String id, trader, item, itemId; public int amount, delivered, daysLeft; public long reward; public boolean mine, claimed; }
     public static class BizRow { public String id, name; public int level; public long pending, up, fix, ins, insured; public boolean broken; }
     public static class TypeRow { public String id, name; public long cost, income; }
     public static class JobRow { public String id, name, desc; public int lvl, xp, need; public boolean active; }
@@ -656,7 +667,12 @@ public class EconMod implements ModInitializer {
                 Path p = s.getRunDirectory().resolve("world/econgrowth.dat");
                 if (Files.exists(p)) { save = GSON.fromJson(Files.readString(p), Save.class); }
             } catch (Exception e) { LOG.error("load", e); }
+            if (save.accounts == null) save.accounts = new HashMap<>();
+            if (save.businesses == null) save.businesses = new LinkedHashMap<>();
+            if (save.supply == null) save.supply = new HashMap<>();
+            if (save.npcOrders == null) save.npcOrders = new ArrayList<>();
             initTraders();
+            refreshNpcOrders();
             spawnTraders(s);
             if (save.accounts.isEmpty() && !s.getPlayerManager().getPlayerList().isEmpty()) {
                 acc(s.getPlayerManager().getPlayerList().get(0).getUuid());
@@ -750,6 +766,86 @@ public class EconMod implements ModInitializer {
                 case "hunter" -> hunt ? 1.30 : 0.70;
                 default -> 1.0;
             };
+        }
+        private static String itemName(String itemId) {
+            Item it = item(itemId); return it == null ? itemId : it.getName().getString();
+        }
+        private static void refreshNpcOrders() {
+            if (save.npcOrders == null) save.npcOrders = new ArrayList<>();
+            save.npcOrders.removeIf(o -> o == null || o.expiresDay < save.day || o.delivered >= o.amount);
+            Random random = new Random(save.day * 104729L + 0x51A7L);
+            for (Trader trader : save.traders.values()) {
+                boolean exists = save.npcOrders.stream().anyMatch(o -> o.traderId.equals(trader.id));
+                if (exists || trader.capital < 250) continue;
+                List<String> candidates = new ArrayList<>();
+                for (String id : cfg.prices.keySet()) if (item(id) != null && traderMultiplier(trader.id, id) > 1.05) candidates.add(id);
+                if (candidates.isEmpty()) continue;
+                Collections.shuffle(candidates, random);
+                String chosen = candidates.get(0);
+                double unit = Math.max(1, price(chosen) * traderMultiplier(trader.id, chosen));
+                int amount = Math.max(1, Math.min(24, (int)(trader.capital / Math.max(1, unit * 1.12))));
+                amount = Math.min(amount, 6 + random.nextInt(13));
+                long reward = Math.max(1, Math.round(unit * amount * 1.12));
+                if (reward > trader.capital) {
+                    amount = (int)Math.max(1, trader.capital / Math.max(1, Math.round(unit * 1.12)));
+                    reward = Math.max(1, Math.round(unit * amount * 1.12));
+                }
+                NpcOrder order = new NpcOrder();
+                order.id = trader.id + "_" + save.day + "_" + (save.seq++);
+                order.traderId = trader.id; order.itemId = chosen; order.amount = amount;
+                order.reward = Math.min(trader.capital, reward); order.expiresDay = save.day + 2 + random.nextInt(3);
+                save.npcOrders.add(order);
+            }
+            saveDirty = true;
+        }
+        public static void acceptNpcOrder(ServerPlayerEntity p, String id) {
+            Acc a = acc(p.getUuid());
+            if (a.activeNpcOrder != null && !a.activeNpcOrder.isEmpty()) { msg(p, "Сначала выполни или отмени уже взятый заказ."); return; }
+            for (NpcOrder o : save.npcOrders) if (o.id.equals(id)) {
+                if (o.expiresDay < save.day) { msg(p, "Срок заказа истёк."); return; }
+                if (o.claimedBy != null && !o.claimedBy.isEmpty()) { msg(p, "Этот заказ уже взял другой игрок."); return; }
+                o.claimedBy = p.getUuidAsString(); a.activeNpcOrder = o.id;
+                saveDirty = true; dirty = true;
+                msg(p, "Заказ торговца принят: принеси " + o.amount + " × " + itemName(o.itemId) + ".");
+                return;
+            }
+            msg(p, "Такого заказа больше нет.");
+        }
+        public static void deliverNpcOrder(ServerPlayerEntity p, String id, int count) {
+            Acc a = acc(p.getUuid());
+            if (!id.equals(a.activeNpcOrder)) { msg(p, "Это не твой активный заказ."); return; }
+            NpcOrder order = null;
+            for (NpcOrder o : save.npcOrders) if (o.id.equals(id)) { order = o; break; }
+            if (order == null || !p.getUuidAsString().equals(order.claimedBy)) { a.activeNpcOrder = ""; msg(p, "Заказ уже недоступен."); dirty = true; return; }
+            Item wanted = item(order.itemId);
+            if (wanted == null) { msg(p, "Предмет заказа недоступен."); return; }
+            int have = 0; PlayerInventory inv = p.getInventory();
+            for (int i=0;i<inv.size();i++) if (inv.getStack(i).isOf(wanted)) have += inv.getStack(i).getCount();
+            int remaining = order.amount - order.delivered;
+            int n = Math.min(Math.max(1, count), Math.min(have, remaining));
+            if (n <= 0) { msg(p, "У тебя нет нужного предмета: " + itemName(order.itemId)); return; }
+            Trader trader = save.traders.get(order.traderId);
+            if (trader == null) { msg(p, "Торговец больше не работает."); return; }
+            long payout = n == remaining ? order.reward - order.paid : Math.max(1, order.reward * n / order.amount);
+            payout = Math.min(payout, trader.capital);
+            if (payout <= 0) { msg(p, "У торговца закончились деньги. Заказ приостановлен."); return; }
+            inv.remove(stack -> stack.isOf(wanted), n, inv);
+            order.delivered += n; order.paid += payout; trader.capital -= payout;
+            trader.stock = Math.min(300, trader.stock + n);
+            save.supply.merge(order.itemId, (double)n, Double::sum);
+            earn(p, payout, "npc_order");
+            if (order.delivered >= order.amount) {
+                if (a.traderRep == null) a.traderRep = new HashMap<>();
+                a.traderRep.put(order.traderId, Math.min(20, a.traderRep.getOrDefault(order.traderId, 0) + 2));
+                a.rep += 2; gain(a, 25); save.npcOrders.remove(order); a.activeNpcOrder = "";
+                msg(p, "Заказ завершён! +" + fmt(payout) + " ₭ за сдачу, +2 репутации у торговца.");
+            } else msg(p, "Передано " + n + " предметов. Прогресс: " + order.delivered + "/" + order.amount + ". Получено " + fmt(payout) + " ₭.");
+            saveDirty = true; dirty = true; priceDirty = true;
+        }
+        public static void abandonNpcOrder(ServerPlayerEntity p) {
+            Acc a = acc(p.getUuid());
+            for (NpcOrder o : save.npcOrders) if (o.id.equals(a.activeNpcOrder) && p.getUuidAsString().equals(o.claimedBy)) { o.claimedBy = ""; break; }
+            a.activeNpcOrder = ""; saveDirty = true; dirty = true; msg(p, "Заказ отменён. Предметы не возвращаются.");
         }
         public static void traderSell(ServerPlayerEntity p, String traderId, String itemId, int count) {
             Trader t = save.traders.get(traderId); Item it = item(itemId);
@@ -1022,8 +1118,19 @@ public class EconMod implements ModInitializer {
             // Торговцы ежедневно восстанавливают часть капитала и спроса.
             for (Trader trader : save.traders.values()) {
                 trader.capital = Math.min(80000, trader.capital + 2500 + save.day * 10);
-                trader.stock = Math.min(240, trader.stock + 45);
+                trader.stock = Math.min(300, trader.stock + 45);
             }
+            refreshNpcOrders();
+            Random activity = new Random(save.day * 65537L + 91);
+            for (Trader trader : save.traders.values()) {
+                List<String> preferred = new ArrayList<>();
+                for (String id : cfg.prices.keySet()) if (traderMultiplier(trader.id, id) > 1.05) preferred.add(id);
+                if (!preferred.isEmpty()) {
+                    String traded = preferred.get(activity.nextInt(preferred.size()));
+                    save.supply.merge(traded, 8.0 + activity.nextInt(18), Double::sum);
+                }
+            }
+            save.marketNews = "Торговцы обновили заявки и закупили товары на рынке";
             long total = 0; for (Acc a : save.accounts.values()) total += a.wallet + a.bank;
             save.inflation = clamp(total / cfg.moneyBaseline, 0.6, 2.5);
 
@@ -1068,6 +1175,8 @@ public class EconMod implements ModInitializer {
             s.earned = a.earned; s.spent = a.spent; s.canDaily = a.lastDaily != save.day;
             s.contract = contractText(a.contract);
             s.contractReady = a.contract != null && a.contract.progress >= a.contract.need;
+            s.marketNews = save.marketNews == null ? "" : save.marketNews;
+            s.activeNpcOrder = a.activeNpcOrder == null ? "" : a.activeNpcOrder;
             s.job = a.job; s.fundNav = save.fundNav;
             s.fundValue = Math.round(a.fundUnits * save.fundNav); s.fundInvested = a.fundInvested;
             s.walletText = fmt(a.wallet); s.bankText = fmt(a.bank);
@@ -1089,6 +1198,13 @@ public class EconMod implements ModInitializer {
                     tr.reputation = a.traderRep.getOrDefault(t.id, 0);
                     tr.selected = t.id.equals(selectedTrader);
                     s.traders.add(tr);
+                }
+                for (NpcOrder o : save.npcOrders) {
+                    OrderRow row = new OrderRow(); row.id=o.id; row.itemId=o.itemId; row.item=itemName(o.itemId);
+                    Trader owner=save.traders.get(o.traderId); row.trader=owner == null ? o.traderId : owner.name;
+                    row.amount=o.amount; row.delivered=o.delivered; row.reward=o.reward; row.daysLeft=(int)Math.max(0,o.expiresDay-save.day);
+                    row.mine=p.getUuidAsString().equals(o.claimedBy); row.claimed=o.claimedBy != null && !o.claimedBy.isEmpty();
+                    s.orders.add(row);
                 }
                 for (String id : cfg.prices.keySet()) {
                     Row r = new Row(); r.id = id; Item it = item(id);
@@ -1122,6 +1238,9 @@ public class EconMod implements ModInitializer {
             switch (action) {
                 case "sell": sell(p, arg, cnt); break;
                 case "trader_sell": { String[] parts=arg.split("\\|",2); if(parts.length==2) traderSell(p,parts[0],parts[1],cnt); break; }
+                case "npc_accept": acceptNpcOrder(p, arg); break;
+                case "npc_deliver": deliverNpcOrder(p, arg, cnt); break;
+                case "npc_abandon": abandonNpcOrder(p); break;
                 case "buy": buy(p, arg, cnt); break;
                 case "deposit": deposit(p, amt); break;
                 case "withdraw": withdraw(p, amt); break;
@@ -1298,13 +1417,32 @@ public class EconMod implements ModInitializer {
                     ty += rh;
                 }
             } else if (tab.equals("contracts")) {
-                lines.add("§eТекущий: §f" + s.contract);
+                lines.add("§eТвой контракт: §f" + s.contract);
                 addDrawableChild(btn(lx, y + 22, 100, "Лёгкий 1★", () -> Client.act("c_accept", "", 1)));
                 addDrawableChild(btn(lx + 110, y + 22, 100, "Средний 2★", () -> Client.act("c_accept", "", 2)));
                 addDrawableChild(btn(lx + 220, y + 22, 100, "Тяжёлый 3★", () -> Client.act("c_accept", "", 3)));
-                addDrawableChild(btn(lx, y + 48, 120, "Сдать заказ", () -> Client.act("c_claim", "", 1)));
+                addDrawableChild(btn(lx, y + 48, 120, "Забрать награду", () -> Client.act("c_claim", "", 1)));
                 addDrawableChild(btn(lx + 130, y + 48, 140, "Сменить (50 ₭)", () -> Client.act("c_reroll", "", 1)));
-                lines.add("§7Мобы, руда, деревья и урожай платят сразу. Доставка — при продаже на рынке.");
+                lines.add("§7Личный контракт: охота, добыча руды или доставка.");
+                lines.add("§6ЗАКАЗЫ ТОРГОВЦЕВ §7• срок — несколько игровых дней");
+                if (!s.activeNpcOrder.isEmpty()) {
+                    lines.add("§eАктивный заказ: §f" + s.activeNpcOrder + " §7(сдавай частями)");
+                    addDrawableChild(btn(cx + 82, y + 112, 96, "Отменить", () -> Client.act("npc_abandon", "", 1)));
+                } else lines.add("§7Выбери свободный заказ ниже. Одновременно доступен один.");
+                int oi=0;
+                for (OrderRow o : s.orders) {
+                    if (oi >= 4) break;
+                    int ry = y + 154 + oi * 34;
+                    String status = o.mine ? "МОЙ " + o.delivered + "/" + o.amount : o.claimed ? "ЗАНЯТ" : "СВОБОДЕН";
+                    lines.add("§e" + o.trader + " §7→ §f" + o.item + " ×" + o.amount + " §7• " + status);
+                    lines.add("§7Награда §a" + Econ.fmt(o.reward) + " ₭ §7• осталось " + o.daysLeft + " дн.");
+                    if (o.mine) addDrawableChild(btn(cx + 78, ry + 2, 112, "Сдать предметы", () -> Client.act("npc_deliver", o.id, amount())));
+                    else if (!o.claimed && s.activeNpcOrder.isEmpty()) addDrawableChild(btn(cx + 78, ry + 2, 112, "Принять", () -> Client.act("npc_accept", o.id, 1)));
+                    else addDrawableChild(btn(cx + 78, ry + 2, 112, "Недоступен", () -> {}));
+                    oi++;
+                }
+                if (oi == 0) lines.add("§7Новые заявки появятся в начале игрового дня.");
+                lines.add("§7Заказы оплачиваются по мере сдачи. Репутация у торговца растёт.");
             } else if (tab.equals("bank")) {
                 lines.add("§eКошелёк: §f" + s.walletText + " ₭    §eСчёт: §f" + s.bankText + " ₭");
                 addDrawableChild(btn(lx, y + 16, 110, "В банк", () -> Client.act("deposit", "", amount())));
