@@ -572,6 +572,24 @@ public class EconMod implements ModInitializer {
             goalSelector.add(5, new WanderAroundFarGoal(this, 0.65));
             goalSelector.add(6, new LookAroundGoal(this));
         }
+        private int lastRoutineCheck = -1;
+        @Override public void tick() {
+            super.tick();
+            if (getWorld().isClient || age % 40 != 0) return;
+            int dayTime = (int) (getWorld().getTimeOfDay() % 24000L);
+            int bucket = dayTime / 1000;
+            if (bucket == lastRoutineCheck) return;
+            lastRoutineCheck = bucket;
+            boolean trader = kind.startsWith("trader:");
+            com.econgrowth.common.npc.NpcRoutine.Activity activity =
+                    com.econgrowth.common.npc.NpcRoutine.at(dayTime, true, trader);
+            // NPCs stop roaming overnight and during the trip home; during work,
+            // shopping and social hours the wander/look goals remain active.
+            if (activity == com.econgrowth.common.npc.NpcRoutine.Activity.SLEEP
+                    || activity == com.econgrowth.common.npc.NpcRoutine.Activity.RETURN_HOME) {
+                getNavigation().stop();
+            }
+        }
         @Override public ActionResult interactMob(PlayerEntity player, Hand hand) {
             if (getWorld().isClient) return ActionResult.SUCCESS;
             String tab = "market";
@@ -797,9 +815,12 @@ public class EconMod implements ModInitializer {
         }
         public static void stop(MinecraftServer s) { persist(); server = null; }
         public static void tick(MinecraftServer s) {
+            long worldTick = s.getOverworld().getTime();
             long now = s.getOverworld().getTimeOfDay();
             long day = now / 24000L;
-            if (day > save.day) { save.day = day; newDay(); }
+            if (day > save.day) { save.day = day; newDay(); dirty = true; saveDirty = true; }
+            // Batch disk writes: never serialize the complete world economy every tick.
+            if (saveDirty && worldTick % 200L == 0L) persist();
             if (dirty) { dirty = false; publish(); }
         }
         public static void join(ServerPlayerEntity p) {
