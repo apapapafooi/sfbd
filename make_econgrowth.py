@@ -255,6 +255,9 @@ import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.block.AbstractBlock;
@@ -292,6 +295,9 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroups;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NbtCompound;
+import net.minecraft.network.RegistryByteBuf;
+import net.minecraft.network.codec.PacketCodec;
+import net.minecraft.network.packet.CustomPayload;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
 import net.minecraft.registry.RegistryKey;
@@ -329,7 +335,36 @@ public class EconMod implements ModInitializer {
     public static volatile String selectedTrader = "farmer";
     public static Identifier id(String p) { return Identifier.of(ID, p); }
 
+    public record ActionPayload(String action, String arg, long amount) implements CustomPayload {
+        public static final Id<ActionPayload> ID = new Id<>(Identifier.of(EconMod.ID, "action"));
+        public static final PacketCodec<RegistryByteBuf, ActionPayload> CODEC = PacketCodec.of(
+                (value, buf) -> { buf.writeString(value.action(), 64); buf.writeString(value.arg(), 256); buf.writeLong(value.amount()); },
+                buf -> new ActionPayload(buf.readString(64), buf.readString(256), buf.readLong()));
+        @Override public Id<? extends CustomPayload> getId() { return ID; }
+    }
+    public record SnapshotPayload(String json) implements CustomPayload {
+        public static final Id<SnapshotPayload> ID = new Id<>(Identifier.of(EconMod.ID, "snapshot"));
+        public static final PacketCodec<RegistryByteBuf, SnapshotPayload> CODEC = PacketCodec.of(
+                (value, buf) -> buf.writeString(value.json(), 32767),
+                buf -> new SnapshotPayload(buf.readString(32767)));
+        @Override public Id<? extends CustomPayload> getId() { return ID; }
+    }
+    public record OpenGuiPayload(String tab) implements CustomPayload {
+        public static final Id<OpenGuiPayload> ID = new Id<>(Identifier.of(EconMod.ID, "open_gui"));
+        public static final PacketCodec<RegistryByteBuf, OpenGuiPayload> CODEC = PacketCodec.of(
+                (value, buf) -> buf.writeString(value.tab(), 32),
+                buf -> new OpenGuiPayload(buf.readString(32)));
+        @Override public Id<? extends CustomPayload> getId() { return ID; }
+    }
+
     @Override public void onInitialize() {
+        PayloadTypeRegistry.playC2S().register(ActionPayload.ID, ActionPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(SnapshotPayload.ID, SnapshotPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(OpenGuiPayload.ID, OpenGuiPayload.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(ActionPayload.ID, (payload, context) -> {
+            if ("refresh".equals(payload.action())) { Econ.wantFull = true; Econ.dirty = true; }
+            else Econ.handle(context.player(), payload.action(), payload.arg(), payload.amount());
+        });
         Cfg.load();
         Content.init();
         Cmd.init();
@@ -439,6 +474,7 @@ public class EconMod implements ModInitializer {
         public Map<String, Integer> jobLvl = new HashMap<>();
         public Map<String, Integer> traderRep = new HashMap<>();
         public String activeNpcOrder = "";
+        public String selectedTrader = "farmer";
         public Set<String> milestones = new HashSet<>();
     }
     public static class Biz {
@@ -454,7 +490,7 @@ public class EconMod implements ModInitializer {
         public int level, xp, xpNeed, rep, slots, bizCount;
         public double fundNav;
         public String event = "NONE", contract = "нет", job = "none", jobName = "—", marketNews = "";
-        public String activeNpcOrder = "";
+        public String activeNpcOrder = "", selectedTrader = "farmer";
         public String walletText = "0", bankText = "0", incomeText = "0", hudSub = "Ур. 1";
         public boolean canDaily, contractReady;
         public List<String> hot = new ArrayList<>();
@@ -520,10 +556,12 @@ public class EconMod implements ModInitializer {
         }
         @Override public ActionResult interactMob(PlayerEntity player, Hand hand) {
             if (getWorld().isClient) return ActionResult.SUCCESS;
+            String tab = "market";
             if (kind.startsWith("trader:")) {
-                selectedTrader = kind.substring("trader:".length());
-                openRequest = "traders";
-            } else openRequest = kind.equals("banker") ? "bank" : "market";
+                Econ.acc(player.getUuid()).selectedTrader = kind.substring("trader:".length());
+                tab = "traders";
+            } else if (kind.equals("banker")) tab = "bank";
+            if (player instanceof ServerPlayerEntity sp) ServerPlayNetworking.send(sp, new OpenGuiPayload(tab));
             Econ.dirty = true; Econ.wantFull = true;
             return ActionResult.SUCCESS;
         }
@@ -1122,7 +1160,10 @@ public class EconMod implements ModInitializer {
             else if (st.isOf(Content.ATM)) s = "bank";
             else if (st.isOf(Content.TERMINAL)) s = "business";
             if (s == null) return ActionResult.PASS;
-            if (!w.isClient) { openRequest = s; dirty = true; wantFull = true; }
+            if (!w.isClient) {
+                if (pl instanceof ServerPlayerEntity sp) ServerPlayNetworking.send(sp, new OpenGuiPayload(s));
+                dirty = true; wantFull = true;
+            }
             return ActionResult.SUCCESS;
         }
 
@@ -1137,6 +1178,7 @@ public class EconMod implements ModInitializer {
                 }
                 save.traders.remove("caravan");
                 if ("caravan".equals(selectedTrader)) selectedTrader = "farmer";
+                for (Acc account : save.accounts.values()) if ("caravan".equals(account.selectedTrader)) account.selectedTrader = "farmer";
                 save.npcOrders.removeIf(o -> "caravan".equals(o.traderId));
                 save.marketNews = "Караван покинул поселение";
                 caravan = null; saveDirty = true;
@@ -1212,7 +1254,10 @@ public class EconMod implements ModInitializer {
         }
 
         private static void publish() {
-            ServerPlayerEntity p = host(); if (p == null) return;
+            if (server == null) return;
+            for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) publish(player);
+        }
+        private static void publish(ServerPlayerEntity p) {
             Acc a = acc(p.getUuid());
             Snap s = new Snap();
             s.wallet = a.wallet; s.bank = a.bank; s.level = a.level; s.xp = a.xp; s.xpNeed = xpNeed(a.level);
@@ -1222,6 +1267,7 @@ public class EconMod implements ModInitializer {
             s.contractReady = a.contract != null && a.contract.progress >= a.contract.need;
             s.marketNews = save.marketNews == null ? "" : save.marketNews;
             s.activeNpcOrder = a.activeNpcOrder == null ? "" : a.activeNpcOrder;
+            s.selectedTrader = a.selectedTrader == null ? "farmer" : a.selectedTrader;
             s.job = a.job; s.fundNav = save.fundNav;
             s.fundValue = Math.round(a.fundUnits * save.fundNav); s.fundInvested = a.fundInvested;
             s.walletText = fmt(a.wallet); s.bankText = fmt(a.bank);
@@ -1242,7 +1288,7 @@ public class EconMod implements ModInitializer {
                     tr.daysLeft = t.id.equals("caravan") ? (int)Math.max(0, save.caravanUntil-save.day) : 0;
                     if (a.traderRep == null) a.traderRep = new HashMap<>();
                     tr.reputation = a.traderRep.getOrDefault(t.id, 0);
-                    tr.selected = t.id.equals(selectedTrader);
+                    tr.selected = t.id.equals(s.selectedTrader);
                     s.traders.add(tr);
                 }
                 for (NpcOrder o : save.npcOrders) {
@@ -1276,6 +1322,7 @@ public class EconMod implements ModInitializer {
                 }
             }
             snap = s; rev++;
+            ServerPlayNetworking.send(p, new SnapshotPayload(GSON.toJson(s)));
         }
 
         public static void handle(ServerPlayerEntity p, String action, String arg, long amount) {
@@ -1287,6 +1334,11 @@ public class EconMod implements ModInitializer {
                 case "npc_accept": acceptNpcOrder(p, arg); break;
                 case "npc_deliver": deliverNpcOrder(p, arg, cnt); break;
                 case "npc_abandon": abandonNpcOrder(p); break;
+                case "select_trader": {
+                    if (save.traders.containsKey(arg)) { acc(p.getUuid()).selectedTrader = arg; saveDirty = true; }
+                    else msg(p, "Этот торговец сейчас недоступен.");
+                    break;
+                }
                 case "buy": buy(p, arg, cnt); break;
                 case "deposit": deposit(p, amt); break;
                 case "withdraw": withdraw(p, amt); break;
@@ -1316,7 +1368,10 @@ public class EconMod implements ModInitializer {
         public static void init() {
             CommandRegistrationCallback.EVENT.register((d, access, env) ->
                 d.register(CommandManager.literal("econ")
-                    .then(CommandManager.literal("gui").executes(c -> { openRequest = "overview"; Econ.wantFull = true; return 1; }))
+                    .then(CommandManager.literal("gui").executes(c -> {
+                        if (c.getSource().getEntity() instanceof ServerPlayerEntity p) ServerPlayNetworking.send(p, new OpenGuiPayload("overview"));
+                        Econ.wantFull = true; Econ.dirty = true; return 1;
+                    }))
                     .then(CommandManager.literal("balance").executes(c -> {
                         ServerPlayerEntity p = c.getSource().getPlayer(); if (p == null) return 0;
                         Acc a = Econ.acc(p.getUuid());
@@ -1340,19 +1395,27 @@ public class EconMod implements ModInitializer {
     public static class Client implements ClientModInitializer {
         private static int lastRev = -1;
         public static void act(String action, String arg, long amount) {
-            MinecraftClient mc = MinecraftClient.getInstance();
-            MinecraftServer s = mc.getServer();
-            if (s == null || mc.player == null) return;
-            UUID uuid = mc.player.getUuid();
-            s.execute(() -> { ServerPlayerEntity p = s.getPlayerManager().getPlayer(uuid); if (p != null) Econ.handle(p, action, arg, amount); });
+            if (MinecraftClient.getInstance().player == null) return;
+            ClientPlayNetworking.send(new ActionPayload(action, arg == null ? "" : arg, amount));
         }
         @Override public void onInitializeClient() {
             Cfg.load();
+            ClientPlayNetworking.registerGlobalReceiver(SnapshotPayload.ID, (payload, context) -> {
+                try {
+                    Snap received = GSON.fromJson(payload.json(), Snap.class);
+                    if (received != null) { Econ.snap = received; Econ.rev++; }
+                } catch (Exception e) { LOG.error("snapshot packet", e); }
+            });
+            ClientPlayNetworking.registerGlobalReceiver(OpenGuiPayload.ID, (payload, context) -> {
+                MinecraftClient mc = MinecraftClient.getInstance();
+                mc.setScreen(new Gui(payload.tab()));
+                Client.act("refresh", "", 1);
+            });
             EntityRendererRegistry.register(Content.MERCHANT, MerchantRenderer::new);
             KeyBinding key = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                     "key.econgrowth.open", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G, "category.econgrowth"));
             ClientTickEvents.END_CLIENT_TICK.register(mc -> {
-                while (key.wasPressed()) { Econ.wantFull = true; Econ.dirty = true; mc.setScreen(new Gui("overview")); }
+                while (key.wasPressed()) { mc.setScreen(new Gui("overview")); Client.act("refresh", "", 1); }
                 if (openRequest != null) { String r = openRequest; openRequest = null; Econ.wantFull = true; mc.setScreen(new Gui(r)); }
                 if (mc.currentScreen instanceof Gui g && Econ.rev != lastRev) { lastRev = Econ.rev; g.refresh(); }
             });
@@ -1421,7 +1484,7 @@ public class EconMod implements ModInitializer {
                             + "§7 / пок. §c" + String.format("%.1f", r.buy));
                     addDrawableChild(btn(cx + 60, ry - 4, 62, "Продать", () -> Client.act("sell", r.id, amount())));
                     addDrawableChild(btn(cx + 126, ry - 4, 62, "Купить", () -> Client.act("buy", r.id, amount())));
-                    addDrawableChild(btn(cx - 8, ry - 4, 64, "Скупщику", () -> Client.act("trader_sell", selectedTrader+"|"+r.id, amount())));
+                    addDrawableChild(btn(cx - 8, ry - 4, 64, "Скупщику", () -> Client.act("trader_sell", s.selectedTrader+"|"+r.id, amount())));
                 }
                 addDrawableChild(btn(lx, height - 66, 70, "← стр.", () -> { page = Math.max(0, page - 1); refresh(); }));
                 addDrawableChild(btn(lx + 76, height - 66, 70, "стр. →", () -> { if ((page + 1) * per < filtered.size()) page++; refresh(); }));
@@ -1436,7 +1499,7 @@ public class EconMod implements ModInitializer {
                     lines.add("§7Капитал §a"+Econ.fmt(t.capital)+" ₭ §7• спрос §f"+t.stock+" ед. §7• доверие §b"+t.reputation+"/20"
                             + (t.id.equals("caravan") ? " §6• уезжает через "+t.daysLeft+" дн." : ""));
                     addDrawableChild(btn(cx+92,ry+12,96,t.selected ? "Выбран" : "Выбрать",() -> {
-                        selectedTrader=t.id; tab="market"; page=0; searchText=""; refresh();
+                        Client.act("select_trader", t.id, 1); tab="market"; page=0; searchText=""; refresh();
                     }));
                     i++;
                 }
