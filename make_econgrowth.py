@@ -152,10 +152,9 @@ def resources():
     w('pack.mcmeta','{"pack":{"description":"EconGrowth","pack_format":34,"supported_formats":[34,99]}}')
     w('fabric.mod.json','''{
   "schemaVersion": 1, "id": "econgrowth", "version": "1.1.0",
-  "name": "EconGrowth", "description": "Валюта, рынок, профессии, бизнесы, инвестиции и NPC для одиночной игры.",
-  "license": "MIT", "environment": "client",
-  "entrypoints": { "main": ["com.econgrowth.EconMod"], "client": ["com.econgrowth.EconMod$Client"] },
-  "depends": { "fabricloader": ">=0.16.0", "minecraft": "~1.21.1", "java": ">=21", "fabric-api": "*" }
+  "name": "EconGrowth", "description": "...",
+  "license": "MIT",
+  "entrypoints": { ... }
 }''')
 
 def build_files():
