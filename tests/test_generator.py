@@ -42,6 +42,9 @@ class GeneratorTests(unittest.TestCase):
             "src/main/java/com/econgrowth/EconMod.java",
             "src/main/resources/fabric.mod.json",
             "src/main/resources/assets/econgrowth/textures/gui/panel.png",
+            "src/main/java/com/econgrowth/common/economy/Money.java",
+            "src/main/java/com/econgrowth/common/market/MarketPriceEngine.java",
+            "src/test/java/com/econgrowth/common/market/MarketPriceEngineTest.java",
         )
         for relative in required:
             with self.subTest(path=relative):
@@ -111,6 +114,15 @@ class GeneratorTests(unittest.TestCase):
         for feature in required_features:
             with self.subTest(feature=feature):
                 self.assertIn(feature, source)
+
+    def test_domain_logic_is_separated_from_minecraft_gui(self):
+        root = self.outputs[0]
+        market = (root / "src/main/java/com/econgrowth/common/market/MarketPriceEngine.java").read_text(encoding="utf-8")
+        money = (root / "src/main/java/com/econgrowth/common/economy/Money.java").read_text(encoding="utf-8")
+        self.assertNotIn("net.minecraft", market)
+        self.assertIn("Math.exp", market)
+        self.assertIn("Math.addExact", money)
+        self.assertIn("Math.max(minPrice, Math.min(maxPrice, result))", market)
 
     def test_mod_metadata_targets_supported_runtime(self):
         metadata = json.loads(
