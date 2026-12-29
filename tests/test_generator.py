@@ -60,7 +60,7 @@ class GeneratorTests(unittest.TestCase):
         for path in files:
             with self.subTest(path=path.relative_to(self.outputs[0])):
                 data = path.read_bytes()
-                self.assertEqual(data[:8], b"\\x89PNG\\r\\n\\x1a\\n")
+                self.assertEqual(data[:8], bytes.fromhex("89504e470d0a1a0a"))
                 offset = 8
                 saw_header = False
                 saw_end = False
