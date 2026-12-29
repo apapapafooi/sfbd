@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'make_econgrowth.py'
+      - 'tests/test_generator.py'
       - '.github/workflows/build-mod.yml'
   workflow_dispatch:
 
