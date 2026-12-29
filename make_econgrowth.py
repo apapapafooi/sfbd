@@ -1258,7 +1258,7 @@ public class EconMod implements ModInitializer {
                 String line = lines.get(i);
                 int rowY = y + i * 22;
                 if (rowY + 13 > bottom - 8) break;
-                if (i % 2 == 0) ctx.fill(left + 10, rowY - 3, left + panelW - 10, rowY + 16, 0x351FFFFFF);
+                if (i % 2 == 0) ctx.fill(left + 10, rowY - 3, left + panelW - 10, rowY + 16, 0x351FFFFF);
                 ctx.drawTextWithShadow(textRenderer, styled(line), left + 16, rowY, 0xFFE6EAF0);
             }
             ctx.drawTextWithShadow(textRenderer, styled("§7Количество / сумма"), left + 16, height - 54, 0xFFAAAAAA);
