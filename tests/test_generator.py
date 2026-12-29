@@ -93,6 +93,25 @@ class GeneratorTests(unittest.TestCase):
             b = hashlib.sha256((second / relative).read_bytes()).digest()
             self.assertEqual(a, b, str(relative))
 
+    def test_core_economy_and_multiplayer_features_are_generated(self):
+        source = (self.outputs[0] / "src/main/java/com/econgrowth/EconMod.java").read_text(encoding="utf-8")
+        required_features = (
+            "record ActionPayload",
+            "record SnapshotPayload",
+            "record OpenGuiPayload",
+            "class NpcOrder",
+            "refreshNpcOrders",
+            "updateCaravan",
+            "gainWorld",
+            "traderRep",
+            "selectedTrader",
+            "caravanUntil",
+            "drawPanel",
+        )
+        for feature in required_features:
+            with self.subTest(feature=feature):
+                self.assertIn(feature, source)
+
     def test_mod_metadata_targets_supported_runtime(self):
         metadata = json.loads(
             (self.outputs[0] / "src/main/resources/fabric.mod.json").read_text(encoding="utf-8")
