@@ -438,7 +438,8 @@ public class EconMod implements ModInitializer {
 
     // ======================= ДАННЫЕ =======================
     public static class Save {
-        public long day = 0, seq = 0;
+        public long day = 0, seq = 0, worldXp = 0;
+        public int worldLevel = 1;
         public double inflation = 1.0, fundNav = 100.0;
         public String event = "NONE"; public long eventEnd = -1;
         public List<String> hot = new ArrayList<>();
@@ -486,7 +487,8 @@ public class EconMod implements ModInitializer {
     public static class Contract { public String type, target; public int need, progress, rep, tier; public long reward; }
     public static class Snap {
         public long wallet, bank, income, day, earned, spent, fundValue, fundInvested;
-        public int level, xp, xpNeed, rep, slots, bizCount;
+        public int level, xp, xpNeed, rep, slots, bizCount, worldLevel;
+        public long worldXp, worldXpNeed;
         public double fundNav;
         public String event = "NONE", contract = "нет", job = "none", jobName = "—", marketNews = "";
         public String activeNpcOrder = "", selectedTrader = "farmer";
@@ -699,6 +701,19 @@ public class EconMod implements ModInitializer {
             a.xp += xp;
             while (a.xp >= xpNeed(a.level)) { a.xp -= xpNeed(a.level); a.level++; dirty = true; }
         }
+        private static long worldXpNeed() { return 250L + Math.max(1, save.worldLevel) * 150L; }
+        private static void gainWorld(ServerPlayerEntity p, long xp) {
+            if (xp <= 0) return;
+            if (save.worldLevel < 1) save.worldLevel = 1;
+            save.worldXp += xp;
+            while (save.worldLevel < 100 && save.worldXp >= worldXpNeed()) {
+                save.worldXp -= worldXpNeed();
+                save.worldLevel++;
+                save.marketNews = "Мировой рынок достиг уровня " + save.worldLevel;
+                msg(p, "§6Уровень мирового рынка повышен до " + save.worldLevel + "! Торговцы расширили оборот.");
+                dirty = true; saveDirty = true;
+            }
+        }
 
         public static void start(MinecraftServer s) {
             server = s;
@@ -778,7 +793,9 @@ public class EconMod implements ModInitializer {
         private static void earn(ServerPlayerEntity p, long amount, String why) {
             if (amount <= 0) return;
             Acc a = acc(p.getUuid()); a.wallet += amount; a.earned += amount;
-            gain(a, (int) Math.max(1, amount / 20)); saveDirty = true;
+            gain(a, (int) Math.max(1, amount / 20));
+            gainWorld(p, Math.max(1, amount / 100));
+            saveDirty = true;
         }
 
         private static void gather(ServerPlayerEntity p, Acc a, String job, long base, int multIfActive) {
@@ -839,7 +856,7 @@ public class EconMod implements ModInitializer {
                 String chosen = candidates.get(0);
                 double unit = Math.max(1, price(chosen) * traderMultiplier(trader.id, chosen));
                 int amount = Math.max(1, Math.min(24, (int)(trader.capital / Math.max(1, unit * 1.12))));
-                amount = Math.min(amount, 6 + random.nextInt(13));
+                amount = Math.min(amount, 6 + random.nextInt(13) + Math.max(0, save.worldLevel - 1));
                 amount = Math.min(amount, trader.stock);
                 long reward = Math.max(1, Math.round(unit * amount * 1.12));
                 if (reward > trader.capital) {
@@ -1209,8 +1226,8 @@ public class EconMod implements ModInitializer {
             updateCaravan(true);
             // Торговцы ежедневно восстанавливают часть капитала и спроса.
             for (Trader trader : save.traders.values()) {
-                trader.capital = Math.min(80000, trader.capital + 2500 + save.day * 10);
-                trader.stock = Math.min(300, trader.stock + 45);
+                trader.capital = Math.min(80000, trader.capital + 2500 + save.day * 10 + save.worldLevel * 100L);
+                trader.stock = Math.min(300, trader.stock + 45 + save.worldLevel);
             }
             refreshNpcOrders();
             Random activity = new Random(save.day * 65537L + 91);
@@ -1268,6 +1285,7 @@ public class EconMod implements ModInitializer {
             Acc a = acc(p.getUuid());
             Snap s = new Snap();
             s.wallet = a.wallet; s.bank = a.bank; s.level = a.level; s.xp = a.xp; s.xpNeed = xpNeed(a.level);
+            s.worldLevel = save.worldLevel; s.worldXp = save.worldXp; s.worldXpNeed = worldXpNeed();
             s.rep = a.rep; s.day = save.day; s.event = save.event; s.slots = slots(a);
             s.earned = a.earned; s.spent = a.spent; s.canDaily = a.lastDaily != save.day;
             s.contract = contractText(a.contract);
@@ -1588,7 +1606,8 @@ public class EconMod implements ModInitializer {
             } else {
                 lines.add("§6День " + s.day + "   §eРынок: §f" + s.event + "   §eПрофессия: §f" + s.jobName);
                 lines.add("§eКошелёк: §f" + s.walletText + " ₭   §eБанк: §f" + s.bankText + " ₭");
-                lines.add("§eУровень " + s.level + " §7(" + s.xp + "/" + s.xpNeed + ")   §eРепутация: §f" + s.rep);
+                lines.add("§eУровень игрока " + s.level + " §7(" + s.xp + "/" + s.xpNeed + ")   §eРепутация: §f" + s.rep);
+                lines.add("§6Уровень мирового рынка " + s.worldLevel + " §7(" + Econ.fmt(s.worldXp) + "/" + Econ.fmt(s.worldXpNeed) + " опыта)");
                 lines.add("§eБизнесы: §f" + s.bizCount + "/" + s.slots + "   §eДоход: §a" + s.incomeText + " ₭/день");
                 lines.add("§eЗаказ: §f" + s.contract);
                 lines.add("§6★ Товар дня (×2.5): §f" + (s.hot.isEmpty() ? "—" : String.join(", ", s.hot)));
