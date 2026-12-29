@@ -939,6 +939,7 @@ public class EconMod implements ModInitializer {
             order.delivered += n; order.paid += payout;
             trader.stock = Math.max(0, trader.stock - n);
             save.supply.merge(order.itemId, (double)n, Double::sum);
+            save.dailyMarketFlow.merge(order.itemId, -(long)n, Long::sum);
             earn(p, payout, "npc_order");
             if (order.delivered >= order.amount) {
                 if (a.traderRep == null) a.traderRep = new HashMap<>();
@@ -971,6 +972,7 @@ public class EconMod implements ModInitializer {
             inv.remove(stack -> stack.isOf(it), n, inv);
             payout = unit * n; t.capital -= payout; t.stock -= n;
             earn(p,payout,"npc_trade"); save.supply.merge(itemId,(double)n,Double::sum);
+            save.dailyMarketFlow.merge(itemId, -(long)n, Long::sum);
             account.traderRep.put(traderId, Math.min(20, reputation + Math.max(1, n / 16)));
             saveDirty=true; dirty=true;
             int newRep = account.traderRep.get(traderId);
