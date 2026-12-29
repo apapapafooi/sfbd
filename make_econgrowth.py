@@ -1246,10 +1246,13 @@ public class EconMod implements ModInitializer {
             int top = 38;
             int bottom = height - 48;
 
-            // Спокойная тёмная панель с тонкой золотой шапкой.
+            // Сначала фон панели, затем элементы управления, а текст — последним слоем.
+            // Это гарантирует, что надписи не окажутся под фоном/виджетами.
             ctx.fill(left, top, left + panelW, bottom, 0xE9161D29);
             ctx.fill(left, top, left + panelW, top + 2, 0xFFE0B341);
             ctx.fill(left + 1, top + 1, left + panelW - 1, top + 34, 0xB9232D3C);
+            super.render(ctx, mx, my, delta);
+
             ctx.drawCenteredTextWithShadow(textRenderer, Text.literal("ECONGROWTH").formatted(Formatting.GOLD, Formatting.BOLD), cx, 7, 0xFFFFFF);
             ctx.drawCenteredTextWithShadow(textRenderer, Text.literal("Экономика мира").formatted(Formatting.GRAY), cx, 22, 0xFFFFFF);
 
@@ -1262,7 +1265,6 @@ public class EconMod implements ModInitializer {
                 ctx.drawTextWithShadow(textRenderer, styled(line), left + 16, rowY, 0xFFE6EAF0);
             }
             ctx.drawTextWithShadow(textRenderer, styled("§7Количество / сумма"), left + 16, height - 54, 0xFFAAAAAA);
-            super.render(ctx, mx, my, delta);
         }
         @Override public boolean shouldPause() { return false; }
     }
