@@ -297,6 +297,7 @@ import net.minecraft.entity.attribute.DefaultAttributeContainer;
 import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.entity.mob.MobEntity;
+import net.minecraft.entity.mob.PathAwareEntity;
 import net.minecraft.entity.mob.Monster;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
@@ -550,7 +551,7 @@ public class EconMod implements ModInitializer {
     }
 
     // ======================= NPC =======================
-    public static class Merchant extends MobEntity {
+    public static class Merchant extends PathAwareEntity {
         private String kind = "buyer";
         public Merchant(EntityType<? extends MobEntity> type, World world) {
             super(type, world); setPersistent(); setCanPickUpLoot(false);
