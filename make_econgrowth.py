@@ -1684,7 +1684,8 @@ public class EconMod implements ModInitializer {
             }
         }
         @Override public void render(DrawContext ctx, int mx, int my, float delta) {
-            renderBackground(ctx, mx, my, delta);
+            // No vanilla blur: keep the world dimmed but crisp behind the menu.
+            ctx.fill(0, 0, width, height, 0xB8000000);
             int cx = width / 2;
             int panelW = Math.min(440, width - 24);
             int left = cx - panelW / 2;
@@ -1694,8 +1695,11 @@ public class EconMod implements ModInitializer {
             // Сначала фон панели, затем элементы управления, а текст — последним слоем.
             // Это гарантирует, что надписи не окажутся под фоном/виджетами.
             drawPanel(ctx, left, top, panelW, bottom - top);
-            ctx.fill(left + 8, top + 8, left + panelW - 8, top + 43, 0xD51B3D30);
+            // Opaque inner surface prevents the world texture bleeding through the GUI.
+            ctx.fill(left + 5, top + 5, left + panelW - 5, bottom - 5, 0xFF19372D);
+            ctx.fill(left + 8, top + 8, left + panelW - 8, top + 43, 0xFF244638);
             ctx.fill(left + 12, top + 43, left + panelW - 12, top + 45, 0xFFD8A64B);
+            ctx.fill(left + 12, top + 48, left + panelW - 12, bottom - 12, 0xFF19372D);
             ctx.fill(left + 14, top + 11, left + 16, top + 39, 0xFFE5B85B);
             ctx.fill(left + panelW - 16, top + 11, left + panelW - 14, top + 39, 0xFFE5B85B);
             super.render(ctx, mx, my, delta);
@@ -1704,7 +1708,7 @@ public class EconMod implements ModInitializer {
             String subtitle = tab.equals("contracts") ? "Почта торговцев • свежие поручения" : tab.equals("traders") ? "Знакомься с купцами, ищи выгодные сделки" : tab.equals("market") ? "Что сегодня в цене? Загляни на прилавки!" : "Горячий чай, тёплые сделки и немного снега";
             ctx.drawCenteredTextWithShadow(textRenderer, Text.literal(subtitle).formatted(Formatting.WHITE), cx, 22, 0xFFFFFF);
 
-            int y = 120;
+            int y = 100;
             for (int i = 0; i < lines.size(); i++) {
                 String line = lines.get(i);
                 int rowY = y + i * 22;
