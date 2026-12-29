@@ -293,6 +293,7 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
+import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.Rarity;
 import net.minecraft.util.hit.BlockHitResult;
@@ -1204,12 +1205,63 @@ public class EconMod implements ModInitializer {
                 addDrawableChild(btn(lx, y + 132, 160, s.canDaily ? "Ежедневный бонус" : "Бонус получен", () -> Client.act("daily", "", 1)));
             }
         }
+        // Поддержка legacy-цветов (§a, §6 и т. д.) в обычных строках.
+        private Text styled(String value) {
+            net.minecraft.text.MutableText out = Text.empty();
+            net.minecraft.text.MutableText part = Text.empty();
+            Formatting color = Formatting.WHITE;
+            boolean bold = false, italic = false, underline = false, strike = false, obfuscated = false;
+            for (int i = 0; i < value.length(); i++) {
+                char ch = value.charAt(i);
+                if (ch == '§' && i + 1 < value.length()) {
+                    if (!part.getString().isEmpty()) out.append(part);
+                    part = Text.empty();
+                    Formatting f = Formatting.byCode(value.charAt(++i));
+                    if (f != null) {
+                        if (f.isColor()) { color = f; bold = italic = underline = strike = obfuscated = false; }
+                        else if (f == Formatting.BOLD) bold = true;
+                        else if (f == Formatting.ITALIC) italic = true;
+                        else if (f == Formatting.UNDERLINE) underline = true;
+                        else if (f == Formatting.STRIKETHROUGH) strike = true;
+                        else if (f == Formatting.OBFUSCATED) obfuscated = true;
+                        else if (f == Formatting.RESET) { color = Formatting.WHITE; bold = italic = underline = strike = obfuscated = false; }
+                    }
+                    continue;
+                }
+                part.append(Text.literal(String.valueOf(ch)).formatted(color));
+                if (bold) part.styled(s -> s.withBold(true));
+                if (italic) part.styled(s -> s.withItalic(true));
+                if (underline) part.styled(s -> s.withUnderline(true));
+                if (strike) part.styled(s -> s.withStrikethrough(true));
+                if (obfuscated) part.styled(s -> s.withObfuscated(true));
+            }
+            if (!part.getString().isEmpty()) out.append(part);
+            return out;
+        }
         @Override public void render(DrawContext ctx, int mx, int my, float delta) {
             renderBackground(ctx, mx, my, delta);
-            ctx.drawCenteredTextWithShadow(textRenderer, "§6Экономика", width / 2, 4, 0xFFFFFF);
-            int cx = width / 2, y = 62;
-            for (String l : lines) { ctx.drawTextWithShadow(textRenderer, l, cx - 190, y, 0xE6E6E6); y += 22; }
-            ctx.drawTextWithShadow(textRenderer, "§7кол-во / сумма ↓", cx - 190, height - 54, 0xAAAAAA);
+            int cx = width / 2;
+            int panelW = Math.min(440, width - 24);
+            int left = cx - panelW / 2;
+            int top = 38;
+            int bottom = height - 48;
+
+            // Спокойная тёмная панель с тонкой золотой шапкой.
+            ctx.fill(left, top, left + panelW, bottom, 0xE9161D29);
+            ctx.fill(left, top, left + panelW, top + 2, 0xFFE0B341);
+            ctx.fill(left + 1, top + 1, left + panelW - 1, top + 34, 0xB9232D3C);
+            ctx.drawCenteredTextWithShadow(textRenderer, Text.literal("ECONGROWTH").formatted(Formatting.GOLD, Formatting.BOLD), cx, 7, 0xFFFFFF);
+            ctx.drawCenteredTextWithShadow(textRenderer, Text.literal("Экономика мира").formatted(Formatting.GRAY), cx, 22, 0xFFFFFF);
+
+            int y = 62;
+            for (int i = 0; i < lines.size(); i++) {
+                String line = lines.get(i);
+                int rowY = y + i * 22;
+                if (rowY + 13 > bottom - 8) break;
+                if (i % 2 == 0) ctx.fill(left + 10, rowY - 3, left + panelW - 10, rowY + 16, 0x351FFFFFF);
+                ctx.drawTextWithShadow(textRenderer, styled(line), left + 16, rowY, 0xFFE6EAF0);
+            }
+            ctx.drawTextWithShadow(textRenderer, styled("§7Количество / сумма"), left + 16, height - 54, 0xFFAAAAAA);
             super.render(ctx, mx, my, delta);
         }
         @Override public boolean shouldPause() { return false; }
