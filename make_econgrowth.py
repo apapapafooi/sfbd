@@ -332,7 +332,6 @@ public class EconMod implements ModInitializer {
     public static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     public static Cfg cfg = new Cfg();
     public static volatile String openRequest = null;
-    public static volatile String selectedTrader = "farmer";
     public static Identifier id(String p) { return Identifier.of(ID, p); }
 
     public record ActionPayload(String action, String arg, long amount) implements CustomPayload {
@@ -1177,7 +1176,6 @@ public class EconMod implements ModInitializer {
                     } catch (Exception ignored) {}
                 }
                 save.traders.remove("caravan");
-                if ("caravan".equals(selectedTrader)) selectedTrader = "farmer";
                 for (Acc account : save.accounts.values()) if ("caravan".equals(account.selectedTrader)) account.selectedTrader = "farmer";
                 save.npcOrders.removeIf(o -> "caravan".equals(o.traderId));
                 save.marketNews = "Караван покинул поселение";
