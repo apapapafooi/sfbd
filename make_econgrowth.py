@@ -411,7 +411,6 @@ public class EconMod implements ModInitializer {
         public Map<String, Integer> jobLvl = new HashMap<>();
         public Set<String> milestones = new HashSet<>();
     }
-    /** Бизнес. Владелец хранится прямо здесь (исправлено). */
     public static class Biz {
         public String id, owner, type, dim, entity;
         public int x, y, z, level = 1;
@@ -482,7 +481,7 @@ public class EconMod implements ModInitializer {
         @Override protected void initGoals() {
             goalSelector.add(1, new SwimGoal(this));
             goalSelector.add(2, new LookAtEntityGoal(this, PlayerEntity.class, 6.0f));
-            goalSelector.add(3, new LookAroundGoal(this));   // без блуждания — стоит за прилавком
+            goalSelector.add(3, new LookAroundGoal(this));
         }
         @Override public ActionResult interactMob(PlayerEntity player, Hand hand) {
             if (getWorld().isClient) return ActionResult.SUCCESS;
@@ -498,12 +497,23 @@ public class EconMod implements ModInitializer {
 
     // ======================= ПОСТРОЙКИ =======================
     public static class Build {
-        private static final String[][] L = {
-            {"PPPPPPP","PPPPPPP","PPPPPPP","PPPPPPP","PPPPPPP","PPPPPPP"},
-            {"L#####L","#.....#","#.....#","#.....#","#CRTA.#","L.....L"},
-            {"LWWWWWL","W.....W","W.....W","W.....W","W.....W","L.....L"},
-            {"SSSSSSS","SSSSSSS","SSSSSSS","SSSSSSS","SSSSSSS","SSSSSSS"},
-            {"l.....l",".......",".......",".......",".......","l.....l"}
+        // L — массив слоёв по высоте; каждый слой — массив строк (XZ-плоскость)
+        private static final String[][][] L = {
+            { // слой 0 — пол
+                "PPPPPPP","PPPPPPP","PPPPPPP","PPPPPPP","PPPPPPP","PPPPPPP","PPPPPPP"
+            },
+            { // слой 1 — стены нижние
+                "L#####L","#.....#","#.....#","#.....#","#CRTA.#","#.....#","L.....L"
+            },
+            { // слой 2 — стены средние
+                "LWWWWWL","W.....W","W.....W","W.....W","W.....W","W.....W","L.....L"
+            },
+            { // слой 3 — стены верхние
+                "SSSSSSS","SSSSSSS","SSSSSSS","SSSSSSS","SSSSSSS","SSSSSSS","SSSSSSS"
+            },
+            { // слой 4 — фонари/крыша
+                "l.....l",".......",".......",".......",".......",".......","l.....l"
+            }
         };
         private static Block pal(char c, Block accent) {
             switch (c) {
@@ -522,10 +532,11 @@ public class EconMod implements ModInitializer {
         }
         public static void shop(ServerWorld w, BlockPos o, Block accent) {
             for (int ly = 0; ly < L.length; ly++) {
-                for (int lx = 0; lx < L[0].length; lx++) {
-                    String row = L[ly];
-                    for (int lz = 0; lz < row.length(); lz++) {
-                        char c = row.charAt(lz);
+                String[] layer = L[ly];
+                for (int lz = 0; lz < layer.length; lz++) {
+                    String row = layer[lz];
+                    for (int lx = 0; lx < row.length(); lx++) {
+                        char c = row.charAt(lx);
                         if (c == '.') continue;
                         BlockPos p = o.add(lx, ly, lz);
                         w.setBlockState(p, pal(c, accent).getDefaultState(), 3);
@@ -537,14 +548,14 @@ public class EconMod implements ModInitializer {
 
     // ======================= ЭКОНОМИКА =======================
     public static class Econ {
-        private static final Block[] ORES = {Blocks.COAL_ORE,Blocks.IRON_ORE,Blocks.COPPER_ORE,Blocks.GOLD_ORE,
+        private static final Set<Block> ORES = Set.of(Blocks.COAL_ORE,Blocks.IRON_ORE,Blocks.COPPER_ORE,Blocks.GOLD_ORE,
                 Blocks.REDSTONE_ORE,Blocks.LAPIS_ORE,Blocks.DIAMOND_ORE,Blocks.EMERALD_ORE,
                 Blocks.DEEPSLATE_COAL_ORE,Blocks.DEEPSLATE_IRON_ORE,Blocks.DEEPSLATE_COPPER_ORE,
                 Blocks.DEEPSLATE_GOLD_ORE,Blocks.DEEPSLATE_REDSTONE_ORE,Blocks.DEEPSLATE_LAPIS_ORE,
                 Blocks.DEEPSLATE_DIAMOND_ORE,Blocks.DEEPSLATE_EMERALD_ORE,Blocks.NETHER_GOLD_ORE,
-                Blocks.NETHER_QUARTZ_ORE,Blocks.ANCIENT_DEBRIS};
-        private static final Block[] LOGS = {Blocks.OAK_LOG,Blocks.BIRCH_LOG,Blocks.SPRUCE_LOG,
-                Blocks.JUNGLE_LOG,Blocks.ACACIA_LOG,Blocks.DARK_OAK_LOG,Blocks.MANGROVE_LOG,Blocks.CHERRY_LOG};
+                Blocks.NETHER_QUARTZ_ORE,Blocks.ANCIENT_DEBRIS);
+        private static final Set<Block> LOGS = Set.of(Blocks.OAK_LOG,Blocks.BIRCH_LOG,Blocks.SPRUCE_LOG,
+                Blocks.JUNGLE_LOG,Blocks.ACACIA_LOG,Blocks.DARK_OAK_LOG,Blocks.MANGROVE_LOG,Blocks.CHERRY_LOG);
         private static final String[] JOBS = {"none","farmer","miner","lumber","hunter","merchant","banker"};
         private static final String[] JOB_NAMES = {"Нет","Фермер","Шахтёр","Лесоруб","Охотник","Торговец","Банкир"};
         private static final String[] JOB_DESC = {
@@ -581,7 +592,11 @@ public class EconMod implements ModInitializer {
         public static int jobLvl(Acc a, String j) { return a.jobLvl.getOrDefault(j, 1); }
         private static long clamp(double v, long lo, long hi) { return (long) Math.max(lo, Math.min(hi, v)); }
         private static double clamp(double v, double lo, double hi) { return Math.max(lo, Math.min(hi, v)); }
-        public static long fmt(long v) { return v; }
+        public static String fmt(long v) {
+            if (v >= 1000000L) return String.format("%.1fM", v / 1000000.0);
+            if (v >= 1000L) return String.format("%.1fK", v / 1000.0);
+            return Long.toString(v);
+        }
         public static String fmt(double v) { return String.format("%.1f", v); }
         public static void msg(ServerPlayerEntity p, String m) { p.sendMessage(Text.literal("§6[Econ] §f" + m), false); }
 
@@ -653,9 +668,9 @@ public class EconMod implements ModInitializer {
 
         private static void gather(ServerPlayerEntity p, Acc a, String job, long base, int multIfActive) {
             int m = a.job.equals(job) ? multIfActive : 1;
-            long gain = base * m * jobLvl(a, job);
-            if (gain <= 0) return;
-            earn(p, gain, job);
+            long g = base * m * jobLvl(a, job);
+            if (g <= 0) return;
+            earn(p, g, job);
             a.jobXp.merge(job, m, Integer::sum);
             if (a.jobXp.get(job) >= 100 * jobLvl(a, job)) {
                 a.jobXp.put(job, 0); a.jobLvl.merge(job, 1, Integer::sum);
@@ -669,7 +684,7 @@ public class EconMod implements ModInitializer {
             int have = 0;
             for (int i = 0; i < inv.size(); i++) { ItemStack s = inv.getStack(i); if (s.getItem() == it) have += s.getCount(); }
             int n = Math.min(cnt, have); if (n <= 0) { msg(p, "Нет предмета."); return; }
-            inv.remove(it, n, inv);
+            inv.remove(stack -> stack.isOf(it), n, inv);
             long sum = Math.round(price(id) * n * (1 - cfg.salesTax));
             earn(p, sum, "sell");
             save.supply.merge(id, (double) n, Double::sum);
@@ -735,7 +750,6 @@ public class EconMod implements ModInitializer {
             earn(p, r, "daily"); a.rep++; msg(p, "Бонус " + fmt(r) + " ₭, серия дней: " + a.streak);
         }
 
-        // ---------- инвестфонд ----------
         public static void fundBuy(ServerPlayerEntity p, long amount) {
             if (!spend(p, amount, "fund")) return;
             Acc a = acc(p.getUuid());
@@ -752,7 +766,6 @@ public class EconMod implements ModInitializer {
             msg(p, "Продано паёв на " + fmt(gross) + " ₭ (" + (profit >= 0 ? "+" : "") + fmt(profit) + ")");
         }
 
-        // ---------- бизнесы ----------
         private static double agglom(Biz b) {
             int near = 0;
             for (Biz o : save.businesses.values())
@@ -830,7 +843,6 @@ public class EconMod implements ModInitializer {
             earn(p, sum, "collect"); msg(p, "Выручка: " + fmt(sum) + " ₭");
         }
 
-        // ---------- заказы ----------
         public static String contractText(Contract c) {
             if (c == null) return "нет";
             String what = c.type.equals("DELIVER") ? "продать " + c.need + "× " + c.target
@@ -863,7 +875,6 @@ public class EconMod implements ModInitializer {
             a.contract = null; a.xp += 7; acceptContract(p, tier);
         }
 
-        // ---------- вехи ----------
         private static void mile(ServerPlayerEntity p, Acc a, String name, boolean ok, long reward) {
             if (ok && a.milestones.add(name)) { earn(p, reward, "milestone"); a.rep += 2; msg(p, "Веха «" + name + "»: +" + fmt(reward) + " ₭"); }
         }
@@ -880,7 +891,6 @@ public class EconMod implements ModInitializer {
             mile(p, a, "Вкладчик", a.bank >= 50000, 5000);
         }
 
-        // ---------- события мира ----------
         public static void kill(LivingEntity e, DamageSource src) {
             if (!(src.getAttacker() instanceof ServerPlayerEntity p) || !(e instanceof Monster)) return;
             Acc a = acc(p.getUuid());
@@ -917,11 +927,9 @@ public class EconMod implements ModInitializer {
             save.inflation = clamp(total / cfg.moneyBaseline, 0.6, 2.5);
 
             Random r = new Random(save.day * 7919L);
-            // товар дня
             save.hot.clear();
             List<String> keys = new ArrayList<>(cfg.prices.keySet());
             for (int i = 0; i < 2 && !keys.isEmpty(); i++) save.hot.add(keys.remove(r.nextInt(keys.size())));
-            // фонд
             double drift = 0.012 + (save.event.equals("BOOM") ? 0.05 : save.event.equals("CRISIS") ? -0.06 : 0);
             save.fundNav = clamp(save.fundNav * (1 + drift + r.nextGaussian() * 0.05), 20, 5000);
 
@@ -950,7 +958,6 @@ public class EconMod implements ModInitializer {
             priceDirty = true; dirty = true; saveDirty = true; persist();
         }
 
-        // ---------- снимок ----------
         private static void publish() {
             ServerPlayerEntity p = host(); if (p == null) return;
             Acc a = acc(p.getUuid());
@@ -972,7 +979,7 @@ public class EconMod implements ModInitializer {
             s.hudSub = "Ур. " + a.level + "  •  " + s.incomeText + "/день  •  " + s.jobName;
             milestones(p, a, bizCount);
 
-            if (wantFull) {                                   // полный снимок только для открытого GUI
+            if (wantFull) {
                 s.hot.addAll(save.hot);
                 for (String id : cfg.prices.keySet()) {
                     Row r = new Row(); r.id = id; Item it = item(id);
