@@ -127,14 +127,14 @@ def textures():
     grain(s,7,6,(0,0,64,32)); png(A+'entity/merchant.png',s)
 
     # GUI: тёмная фактурная панель с тонкой золотой рамкой (9-slice, 64x64).
-    g = canvas(64,(22,29,41,255))
-    grain(g,41,5,(8,8,56,56))
-    rect(g,0,0,64,2,(92,70,34,255)); rect(g,0,62,64,2,(92,70,34,255))
-    rect(g,0,0,2,64,(92,70,34,255)); rect(g,62,0,2,64,(92,70,34,255))
-    rect(g,2,2,60,1,(202,157,65,255)); rect(g,2,61,60,1,(202,157,65,255))
-    rect(g,2,2,1,60,(202,157,65,255)); rect(g,61,2,1,60,(202,157,65,255))
-    for x in (4,59):
-        for y in (4,59): rect(g,x,y,1,1,(245,207,112,255))
+    g = canvas(64,(28,55,43,255))
+    grain(g,812,9,(7,7,57,57))
+    rect(g,0,0,64,3,(83,48,31,255)); rect(g,0,61,64,3,(83,48,31,255))
+    rect(g,0,0,3,64,(83,48,31,255)); rect(g,61,0,3,64,(83,48,31,255))
+    rect(g,3,3,58,2,(218,166,75,255)); rect(g,3,59,58,2,(218,166,75,255))
+    rect(g,3,3,2,58,(218,166,75,255)); rect(g,59,3,2,58,(218,166,75,255))
+    rect(g,7,7,50,1,(121,153,100,255)); rect(g,7,56,50,1,(121,153,100,255))
+    for x,y in ((5,5),(58,5),(5,58),(58,58)): rect(g,x,y,2,2,(250,211,130,255))
     png(A+'gui/panel.png',g)
 
 def resources():
@@ -1478,7 +1478,7 @@ public class EconMod implements ModInitializer {
     // ======================= ИНТЕРФЕЙС =======================
     public static class Gui extends Screen {
         private static final String[] TABS = {"overview", "market", "traders", "business", "contracts", "bank", "jobs"};
-        private static final String[] NAMES = {"Обзор", "Рынок", "Торговцы", "Бизнес", "Заказы", "Банк", "Работа"};
+        private static final String[] NAMES = {"Домой", "Лавка", "Купцы", "Дело", "Заказы", "Банк", "Ремесло"};
         private String tab; private int page = 0; private String amtText = "16";
         private TextFieldWidget amt;
         private TextFieldWidget search;
@@ -1524,9 +1524,9 @@ public class EconMod implements ModInitializer {
                 addDrawableChild(btn(lx, height - 66, 70, "← стр.", () -> { page = Math.max(0, page - 1); refresh(); }));
                 addDrawableChild(btn(lx + 76, height - 66, 70, "стр. →", () -> { if ((page + 1) * per < filtered.size()) page++; refresh(); }));
             } else if (tab.equals("traders")) {
-                lines.add("§6Живой рынок §7• ассортимент, капитал и спрос обновляются каждый игровой день.");
-                lines.add("§7Выбери скупщика: профильные товары он принимает дороже.");
-                lines.add("§6Новости рынка: §f" + s.marketNews);
+                lines.add("§6✦ Рынок просыпается каждый игровой день — заглядывай за новинками!");
+                lines.add("§7Выбери своего купца: любимые товары он берёт по щедрой цене.");
+                lines.add("§cНовости с площади: §f" + s.marketNews);
                 int i=0;
                 for (TraderRow t : s.traders) {
                     int ry=y+12+i*38;
@@ -1540,7 +1540,7 @@ public class EconMod implements ModInitializer {
                 }
                 lines.add("§7Торговля повышает доверие: на максимуме бонус к цене достигает 20%.");
             } else if (tab.equals("business")) {
-                lines.add("§eСлотов: §f" + s.bizCount + "/" + s.slots + "   §eДоход: §a" + s.incomeText + " ₭/день");
+                lines.add("§6Твоя лавка: §f" + s.bizCount + "/" + s.slots + " местечек   §a+" + s.incomeText + " ₭/день");
                 int i = 0;
                 for (BizRow b : s.biz) {
                     int ry = y + 16 + i * rh;
@@ -1563,13 +1563,13 @@ public class EconMod implements ModInitializer {
                     ty += rh;
                 }
             } else if (tab.equals("contracts")) {
-                lines.add("§eТвой контракт: §f" + s.contract);
+                lines.add("§6Письмо из гильдии: §f" + s.contract);
                 addDrawableChild(btn(lx, y + 22, 100, "Лёгкий 1★", () -> Client.act("c_accept", "", 1)));
                 addDrawableChild(btn(lx + 110, y + 22, 100, "Средний 2★", () -> Client.act("c_accept", "", 2)));
                 addDrawableChild(btn(lx + 220, y + 22, 100, "Тяжёлый 3★", () -> Client.act("c_accept", "", 3)));
                 addDrawableChild(btn(lx, y + 48, 120, "Забрать награду", () -> Client.act("c_claim", "", 1)));
                 addDrawableChild(btn(lx + 130, y + 48, 140, "Сменить (50 ₭)", () -> Client.act("c_reroll", "", 1)));
-                lines.add("§7Личный контракт: охота, добыча руды или доставка.");
+                lines.add("§7Выбирай по силам: охота, руда или доставка. За дело — награда!");
                 lines.add("§6ЗАКАЗЫ ТОРГОВЦЕВ §7• срок — несколько игровых дней");
                 if (!s.activeNpcOrder.isEmpty()) {
                     lines.add("§eАктивный заказ: §f" + s.activeNpcOrder + " §7(сдавай частями)");
@@ -1588,7 +1588,7 @@ public class EconMod implements ModInitializer {
                     oi++;
                 }
                 if (oi == 0) lines.add("§7Новые заявки появятся в начале игрового дня.");
-                lines.add("§7Заказы оплачиваются по мере сдачи. Репутация у торговца растёт.");
+                lines.add("§aКаждая часть поставки оплачивается сразу. Купцы запомнят твою помощь!");
             } else if (tab.equals("bank")) {
                 lines.add("§eКошелёк: §f" + s.walletText + " ₭    §eСчёт: §f" + s.bankText + " ₭");
                 addDrawableChild(btn(lx, y + 16, 110, "В банк", () -> Client.act("deposit", "", amount())));
@@ -1612,13 +1612,13 @@ public class EconMod implements ModInitializer {
                 }
                 lines.add("§7Уровень профессии растёт от действий. Переключать можно свободно.");
             } else {
-                lines.add("§6День " + s.day + "   §eРынок: §f" + s.event + "   §eПрофессия: §f" + s.jobName);
+                lines.add("§6☕ День " + s.day + "   §eНа площади: §f" + s.event + "   §eТвоё ремесло: §f" + s.jobName);
                 lines.add("§eКошелёк: §f" + s.walletText + " ₭   §eБанк: §f" + s.bankText + " ₭");
                 lines.add("§eУровень игрока " + s.level + " §7(" + s.xp + "/" + s.xpNeed + ")   §eРепутация: §f" + s.rep);
                 lines.add("§6Уровень мирового рынка " + s.worldLevel + " §7(" + Econ.fmt(s.worldXp) + "/" + Econ.fmt(s.worldXpNeed) + " опыта)");
                 lines.add("§eБизнесы: §f" + s.bizCount + "/" + s.slots + "   §eДоход: §a" + s.incomeText + " ₭/день");
                 lines.add("§eЗаказ: §f" + s.contract);
-                lines.add("§6★ Товар дня (×2.5): §f" + (s.hot.isEmpty() ? "—" : String.join(", ", s.hot)));
+                lines.add("§c★ Звезда прилавка (×2.5): §f" + (s.hot.isEmpty() ? "пока нет" : String.join(", ", s.hot)));
                 lines.add("§7Заработано всего " + Econ.fmt(s.earned) + " ₭   потрачено " + Econ.fmt(s.spent) + " ₭");
                 addDrawableChild(btn(lx, y + 132, 160, s.canDaily ? "Ежедневный бонус" : "Бонус получен", () -> Client.act("daily", "", 1)));
             }
@@ -1684,22 +1684,27 @@ public class EconMod implements ModInitializer {
             // Сначала фон панели, затем элементы управления, а текст — последним слоем.
             // Это гарантирует, что надписи не окажутся под фоном/виджетами.
             drawPanel(ctx, left, top, panelW, bottom - top);
-            ctx.fill(left + 8, top + 8, left + panelW - 8, top + 34, 0xA51D2735);
-            ctx.fill(left + 12, top + 34, left + panelW - 12, top + 35, 0x806B552D);
+            ctx.fill(left + 8, top + 8, left + panelW - 8, top + 43, 0xD51B3D30);
+            ctx.fill(left + 12, top + 43, left + panelW - 12, top + 45, 0xFFD8A64B);
+            ctx.fill(left + 14, top + 11, left + 16, top + 39, 0xFFE5B85B);
+            ctx.fill(left + panelW - 16, top + 11, left + panelW - 14, top + 39, 0xFFE5B85B);
             super.render(ctx, mx, my, delta);
 
-            ctx.drawCenteredTextWithShadow(textRenderer, Text.literal("ECONGROWTH").formatted(Formatting.GOLD, Formatting.BOLD), cx, 7, 0xFFFFFF);
-            ctx.drawCenteredTextWithShadow(textRenderer, Text.literal("Экономика мира").formatted(Formatting.GRAY), cx, 22, 0xFFFFFF);
+            ctx.drawCenteredTextWithShadow(textRenderer, Text.literal("❄ ЗИМНИЙ РЫНОК ❄").formatted(Formatting.YELLOW, Formatting.BOLD), cx, 7, 0xFFFFFF);
+            String subtitle = tab.equals("contracts") ? "Почта торговцев • свежие поручения" : tab.equals("traders") ? "Знакомься с купцами, ищи выгодные сделки" : tab.equals("market") ? "Что сегодня в цене? Загляни на прилавки!" : "Горячий чай, тёплые сделки и немного снега";
+            ctx.drawCenteredTextWithShadow(textRenderer, Text.literal(subtitle).formatted(Formatting.WHITE), cx, 22, 0xFFFFFF);
 
-            int y = 62;
+            int y = 74;
             for (int i = 0; i < lines.size(); i++) {
                 String line = lines.get(i);
                 int rowY = y + i * 22;
                 if (rowY + 13 > bottom - 8) break;
-                if (i % 2 == 0) ctx.fill(left + 10, rowY - 3, left + panelW - 10, rowY + 16, 0x351FFFFF);
-                ctx.drawTextWithShadow(textRenderer, styled(line), left + 16, rowY, 0xFFE6EAF0);
+                 int fill = i == 0 ? 0x665D8A59 : (i % 2 == 0 ? 0x3DDBB66A : 0x30202F27);
+                ctx.fill(left + 12, rowY - 4, left + panelW - 12, rowY + 16, fill);
+                if (i == 0) ctx.fill(left + 12, rowY - 4, left + 15, rowY + 16, 0xFFE2B45D);
+                ctx.drawTextWithShadow(textRenderer, styled(line), left + 20, rowY, 0xFFFFEED0);
             }
-            ctx.drawTextWithShadow(textRenderer, styled("§7Количество / сумма"), left + 16, height - 54, 0xFFAAAAAA);
+            ctx.drawTextWithShadow(textRenderer, styled("§6✦ §7Количество / сумма  §6✦"), left + 16, height - 54, 0xFFFFD98A);
         }
         @Override public boolean shouldPause() { return false; }
     }
