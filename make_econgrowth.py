@@ -560,7 +560,8 @@ public class EconMod implements ModInitializer {
                 Econ.acc(player.getUuid()).selectedTrader = kind.substring("trader:".length());
                 tab = "traders";
             } else if (kind.equals("banker")) tab = "bank";
-            if (player instanceof ServerPlayerEntity sp) ServerPlayNetworking.send(sp, new OpenGuiPayload(tab));
+            if (player instanceof ServerPlayerEntity sp && ServerPlayNetworking.canSend(sp, OpenGuiPayload.ID))
+                ServerPlayNetworking.send(sp, new OpenGuiPayload(tab));
             Econ.dirty = true; Econ.wantFull = true;
             return ActionResult.SUCCESS;
         }
@@ -1160,7 +1161,8 @@ public class EconMod implements ModInitializer {
             else if (st.isOf(Content.TERMINAL)) s = "business";
             if (s == null) return ActionResult.PASS;
             if (!w.isClient) {
-                if (pl instanceof ServerPlayerEntity sp) ServerPlayNetworking.send(sp, new OpenGuiPayload(s));
+                if (pl instanceof ServerPlayerEntity sp && ServerPlayNetworking.canSend(sp, OpenGuiPayload.ID))
+                    ServerPlayNetworking.send(sp, new OpenGuiPayload(s));
                 dirty = true; wantFull = true;
             }
             return ActionResult.SUCCESS;
@@ -1320,7 +1322,8 @@ public class EconMod implements ModInitializer {
                 }
             }
             snap = s; rev++;
-            ServerPlayNetworking.send(p, new SnapshotPayload(GSON.toJson(s)));
+            if (ServerPlayNetworking.canSend(p, SnapshotPayload.ID))
+                ServerPlayNetworking.send(p, new SnapshotPayload(GSON.toJson(s)));
         }
 
         public static void handle(ServerPlayerEntity p, String action, String arg, long amount) {
@@ -1367,7 +1370,8 @@ public class EconMod implements ModInitializer {
             CommandRegistrationCallback.EVENT.register((d, access, env) ->
                 d.register(CommandManager.literal("econ")
                     .then(CommandManager.literal("gui").executes(c -> {
-                        if (c.getSource().getEntity() instanceof ServerPlayerEntity p) ServerPlayNetworking.send(p, new OpenGuiPayload("overview"));
+                        if (c.getSource().getEntity() instanceof ServerPlayerEntity p && ServerPlayNetworking.canSend(p, OpenGuiPayload.ID))
+                            ServerPlayNetworking.send(p, new OpenGuiPayload("overview"));
                         Econ.wantFull = true; Econ.dirty = true; return 1;
                     }))
                     .then(CommandManager.literal("balance").executes(c -> {
