@@ -455,6 +455,8 @@ public class EconMod implements ModInitializer {
         public Map<String, Acc> accounts = new HashMap<>();
         public Map<String, Biz> businesses = new LinkedHashMap<>();
         public Map<String, Double> supply = new HashMap<>();
+        public Map<String, Long> marketQuotes = new HashMap<>();
+        public Map<String, Long> dailyMarketFlow = new HashMap<>();
         public Map<String, Trader> traders = new LinkedHashMap<>();
         public List<NpcOrder> npcOrders = new ArrayList<>();
         public String marketNews = "Торговцы готовят новые предложения";
@@ -694,11 +696,18 @@ public class EconMod implements ModInitializer {
             return Registries.ITEM.get(i);
         }
         private static double price(String id) {
-            Double b = cfg.prices.get(id); if (b == null) return 0;
-            double sup = save.supply.getOrDefault(id, 400.0);
-            double adj = cfg.elasticity / (sup + cfg.elasticity);
-            if (save.hot.contains(id)) adj *= cfg.hotMultiplier;
-            return b * save.inflation * adj * eventMult();
+            Double base = cfg.prices.get(id); if (base == null) return 0;
+            // Inventory and daily trade flow feed the isolated balanced price engine.
+            long baseUnits = Math.max(1L, Math.round(base * 100.0));
+            long stock = Math.max(0L, Math.round(save.supply.getOrDefault(id, 400.0)));
+            long flow = save.dailyMarketFlow == null ? 0L : save.dailyMarketFlow.getOrDefault(id, 0L);
+            long previous = save.marketQuotes == null ? baseUnits : save.marketQuotes.getOrDefault(id, baseUnits);
+            long quote = com.econgrowth.common.market.MarketPriceEngine.nextPrice(
+                    baseUnits, previous, stock, 400L, flow, 500L,
+                    Math.max(1L, baseUnits / 5L), Math.max(baseUnits, baseUnits * 5L));
+            double result = (quote / 100.0) * save.inflation * eventMult();
+            if (save.hot.contains(id)) result *= 1.12;
+            return Math.max(base * 0.2, Math.min(base * 5.0, result));
         }
         private static double buyPrice(String id) { return price(id) * cfg.buyMarkup; }
         private static double eventMult() {
@@ -734,6 +743,8 @@ public class EconMod implements ModInitializer {
             if (save.accounts == null) save.accounts = new HashMap<>();
             if (save.businesses == null) save.businesses = new LinkedHashMap<>();
             if (save.supply == null) save.supply = new HashMap<>();
+            if (save.marketQuotes == null) save.marketQuotes = new HashMap<>();
+            if (save.dailyMarketFlow == null) save.dailyMarketFlow = new HashMap<>();
             if (save.npcOrders == null) save.npcOrders = new ArrayList<>();
             initTraders();
             updateCaravan(false);
@@ -965,6 +976,7 @@ public class EconMod implements ModInitializer {
             long sum = Math.round(price(id) * n * (1 - cfg.salesTax));
             earn(p, sum, "sell");
             save.supply.merge(id, (double) n, Double::sum);
+            save.dailyMarketFlow.merge(id, (long) n, Long::sum);
             if (save.hot.contains(id)) gain(acc(p.getUuid()), n * 5);
             dirty = true; saveDirty = true;
             msg(p, "Продано " + n + "× за " + sum + " ₭");
@@ -1232,6 +1244,13 @@ public class EconMod implements ModInitializer {
         }
 
         private static void newDay() {
+            if (save.dailyMarketFlow == null) save.dailyMarketFlow = new HashMap<>();
+            // Persist each product's new bounded quote at the daily market close.
+            for (String id : cfg.prices.keySet()) {
+                double current = price(id);
+                save.marketQuotes.put(id, Math.max(1L, Math.round(current * 100.0)));
+            }
+            save.dailyMarketFlow.clear();
             save.supply.replaceAll((k, v) -> v * 0.85);
             updateCaravan(true);
             // Торговцы ежедневно восстанавливают часть капитала и спроса.
